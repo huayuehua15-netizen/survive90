@@ -1,6 +1,42 @@
 import { WEAPONS, WEAPON_ORDER, PASSIVES, PASSIVE_FLAVOR, PASSIVE_ORDER, BONUSES, FUSIONS, FUSED_WEAPONS, DEALS, DEAL_ORDER, MAX_SLOTS, SHIELD_CD, passiveText } from './config';
 import type { WeaponDef, WeaponId, PassiveId, BonusId, DealId, Rarity } from './config';
-import type { Sim } from './sim';
+import type { PlayerState, Sim } from './sim';
+
+// 按被动 id 施加一级效果（升级卡与决斗开局补给共用）
+export function applyPassive(p: PlayerState, id: PassiveId): void {
+  switch (id) {
+    case 'warhead':
+      p.dmgMul += 0.14;
+      break;
+    case 'overclock':
+      p.rateMul += 0.12;
+      break;
+    case 'thruster':
+      p.speedMul += 0.08;
+      break;
+    case 'magnet':
+      p.pickupMul += 0.28;
+      break;
+    case 'plating':
+      p.maxHp += 20;
+      p.hp = Math.min(p.maxHp, p.hp + 20);
+      p.armor += 1;
+      break;
+    case 'nanite':
+      p.regen += 0.7;
+      break;
+    case 'battery':
+      p.xpMul += 0.15;
+      break;
+    case 'crit':
+      p.crit += 0.07;
+      p.critMul += 0.15;
+      break;
+    case 'phase':
+      p.shieldTimer = 0;
+      break;
+  }
+}
 
 export interface UpgradeOption {
   id: WeaponId | PassiveId | BonusId | DealId;
@@ -250,38 +286,7 @@ export function applyUpgrade(s: Sim, o: UpgradeOption, slot = 0): void {
     if ((p.passives[id] ?? 0) === 0 && ownedSlots(p) >= MAX_SLOTS) return;
     const lv = (p.passives[id] ?? 0) + 1;
     p.passives[id] = lv;
-    switch (id) {
-      case 'warhead':
-        p.dmgMul += 0.14;
-        break;
-      case 'overclock':
-        p.rateMul += 0.12;
-        break;
-      case 'thruster':
-        p.speedMul += 0.08;
-        break;
-      case 'magnet':
-        p.pickupMul += 0.28;
-        break;
-      case 'plating':
-        p.maxHp += 20;
-        p.hp = Math.min(p.maxHp, p.hp + 20);
-        p.armor += 1;
-        break;
-      case 'nanite':
-        p.regen += 0.7;
-        break;
-      case 'battery':
-        p.xpMul += 0.15;
-        break;
-      case 'crit':
-        p.crit += 0.07;
-        p.critMul += 0.15;
-        break;
-      case 'phase':
-        p.shieldTimer = 0;
-        break;
-    }
+    applyPassive(p, id);
     return;
   }
 

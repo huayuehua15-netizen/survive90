@@ -13,11 +13,12 @@ export function hitRect(px: number, py: number, r: Rect): boolean {
 }
 
 export const MENU = {
-  solo: { x: 0, y: 54, w: 360, h: 84 } as Rect,
-  endless: { x: 0, y: -44, w: 360, h: 84 } as Rect,
-  coop: { x: 0, y: -142, w: 360, h: 84 } as Rect,
-  rank: { x: -104, y: -240, w: 192, h: 76 } as Rect,
-  mute: { x: 104, y: -240, w: 192, h: 76 } as Rect,
+  solo: { x: 0, y: 46, w: 360, h: 76 } as Rect,
+  endless: { x: 0, y: -38, w: 360, h: 76 } as Rect,
+  duel: { x: 0, y: -122, w: 360, h: 76 } as Rect,
+  coop: { x: 0, y: -206, w: 360, h: 76 } as Rect,
+  rank: { x: -104, y: -294, w: 192, h: 68 } as Rect,
+  mute: { x: 104, y: -294, w: 192, h: 68 } as Rect,
   nickReroll: { x: 218, y: 128, w: 136, h: 56 } as Rect,
 };
 

@@ -79,6 +79,25 @@ export function computeSteer(sim: Sim, slot = 0): { mx: number; my: number } {
   }
 
   // 附近有倒地队友时优先赶去扶人（断线托管时也能救场）
+  // 决斗：躲开对手的子弹（子弹是 sim.bullets，不属于敌弹）
+  if (sim.duel) {
+    for (const b of sim.bullets) {
+      const rx = p.x - b.x;
+      const ry = p.y - b.y;
+      const sp = Math.hypot(b.vx, b.vy) || 1;
+      const vx = b.vx / sp;
+      const vy = b.vy / sp;
+      const along = rx * vx + ry * vy;
+      const perp = rx * -vy + ry * vx;
+      if (along > -20 && along < 230 && Math.abs(perp) < 52) {
+        const w = (1 - Math.max(0, along) / 230) * 5.0;
+        const side = perp >= 0 ? 1 : -1;
+        fx += -vy * side * w;
+        fy += vx * side * w;
+      }
+    }
+  }
+
   for (let i = 0; i < sim.players.length; i++) {
     if (i === slot) continue;
     const q = sim.players[i];

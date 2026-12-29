@@ -3,13 +3,13 @@ import type { EnemyKind, GemKind, PassiveId, WeaponId } from '../core/config';
 import type { RunSummary, Sim, SimEvent } from '../core/sim';
 import type { UpgradeOption } from '../core/upgrades';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const SERVER_TICK_RATE = 30;
 export const SNAPSHOT_HZ = 15;
 export const SNAPSHOT_EVERY_TICKS = SERVER_TICK_RATE / SNAPSHOT_HZ;
 export const INTERP_DELAY_MS = 100;
 
-export const ENEMY_KINDS: EnemyKind[] = ['mite', 'shard', 'shell', 'spitter', 'splitter', 'elite', 'charger', 'bomber'];
+export const ENEMY_KINDS: EnemyKind[] = ['mite', 'shard', 'shell', 'spitter', 'splitter', 'elite', 'charger', 'bomber', 'duelist'];
 export const GEM_KINDS: GemKind[] = ['gem', 'big', 'heal'];
 
 export type RoomPhase = 'lobby' | 'playing' | 'over';
@@ -29,6 +29,7 @@ export interface RoomInfo {
   phase: RoomPhase;
   isPublic: boolean;
   endless: boolean;
+  duel?: boolean;
   you: number;
   players: (PlayerRoomInfo | null)[];
 }
@@ -39,14 +40,15 @@ export interface PlayerOverStat {
   kills: number;
   damage: number;
   hp: number;
+  level: number;
   victory: boolean;
 }
 
 export type ClientMsg =
   | { t: 'hello'; token?: string; name?: string; forceNew?: boolean }
-  | { t: 'create'; name?: string; endless?: boolean }
+  | { t: 'create'; name?: string; endless?: boolean; duel?: boolean }
   | { t: 'join'; code: string; name?: string }
-  | { t: 'quick'; name?: string }
+  | { t: 'quick'; name?: string; duel?: boolean }
   | { t: 'ready'; ready: boolean }
   | { t: 'leave' }
   | { t: 'input'; seq: number; mx: number; my: number }
@@ -58,11 +60,11 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: 'welcome'; token: string }
   | { t: 'room'; room: RoomInfo }
-  | { t: 'start'; seed: number; matchId: string; tickRate: number; arenaW: number; arenaH: number; names: string[]; serverNow: number; endless?: boolean }
+  | { t: 'start'; seed: number; matchId: string; tickRate: number; arenaW: number; arenaH: number; names: string[]; serverNow: number; endless?: boolean; duel?: boolean }
   | { t: 'ev'; events: SimEvent[] }
   | { t: 'choices'; level: number; choices: UpgradeOption[]; pending: number; rerolls: number; waiting: boolean; mateDone: boolean }
   | { t: 'play' }
-  | { t: 'over'; summary: RunSummary; players: PlayerOverStat[]; rank: number; mode: 'coop' | 'endless' }
+  | { t: 'over'; summary: RunSummary; players: PlayerOverStat[]; rank: number; mode: 'coop' | 'endless' | 'duel' }
   | { t: 'left' }
   | { t: 'error'; code: string; message: string }
   | { t: 'pong'; ts: number; now: number };
@@ -181,6 +183,17 @@ export interface SnapshotData {
   gems: GemSnap[];
   pods: PodSnap[];
   hazards: HazardSnap[];
+  duel: DuelSnap;
+}
+
+// 1v1 决斗：回合 / 比分 / 回合阶段（0 交战 1 休息）/ 胜者（-1 未决出）
+export interface DuelSnap {
+  round: number;
+  score0: number;
+  score1: number;
+  phase: number;
+  breakT: number;
+  winner: number;
 }
 
 export function buildSnapshot(sim: Sim, tick: number, serverNow: number, aiFlags?: boolean[]): SnapshotData {
@@ -221,7 +234,7 @@ export function buildSnapshot(sim: Sim, tick: number, serverNow: number, aiFlags
         passives,
       };
     }),
-    enemies: sim.enemies.filter(e => e.hp > 0).map(e => ({
+    enemies: sim.enemies.filter(e => e.hp > 0 && e.ghost === undefined).map(e => ({
       id: e.id,
       kind: e.kind,
       x: e.x,
@@ -239,6 +252,14 @@ export function buildSnapshot(sim: Sim, tick: number, serverNow: number, aiFlags
     gems: sim.gems.map(g => ({ id: g.id, kind: g.kind, x: g.x, y: g.y })),
     pods: sim.pods.map(p => ({ id: p.id, x: p.x, y: p.y, progress: p.progress, life: p.life })),
     hazards: sim.hazards.map(h => ({ id: h.id, x: h.x, y: h.y, r: h.r, life: h.life, maxLife: h.maxLife })),
+    duel: {
+      round: sim.round,
+      score0: sim.score[0],
+      score1: sim.score[1],
+      phase: sim.roundPhase === 'break' ? 1 : 0,
+      breakT: sim.breakT,
+      winner: sim.duelWinner,
+    },
   };
 }
 
@@ -398,6 +419,13 @@ export function encodeSnapshot(s: SnapshotData): ArrayBuffer {
     w.f32(h.maxLife);
   }
 
+  w.u16(s.duel.round);
+  w.u8(s.duel.score0);
+  w.u8(s.duel.score1);
+  w.u8(s.duel.phase);
+  w.f32(s.duel.breakT);
+  w.u8(s.duel.winner + 1);
+
   return w.finish();
 }
 
@@ -505,8 +533,17 @@ export function decodeSnapshot(buf: ArrayBuffer): SnapshotData {
     hazards.push({ id: r.u32(), x: r.f32(), y: r.f32(), r: r.f32(), life: r.f32(), maxLife: r.f32() });
   }
 
+  const duel: DuelSnap = {
+    round: r.u16(),
+    score0: r.u8(),
+    score1: r.u8(),
+    phase: r.u8(),
+    breakT: r.f32(),
+    winner: r.u8() - 1,
+  };
+
   return {
     tick, serverNow, phase, victory, t, killScore, kills, level, xp, xpNext,
-    players, enemies, bullets, missiles, ebullets, gems, pods, hazards,
+    players, enemies, bullets, missiles, ebullets, gems, pods, hazards, duel,
   };
 }

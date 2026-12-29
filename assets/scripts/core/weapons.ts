@@ -24,14 +24,18 @@ function bladeLevel(p: { weapons: Partial<Record<WeaponId, { lv: number }>> }): 
 }
 
 export function updateWeapons(s: Sim, dt: number): void {
-  for (let slot = 0; slot < s.players.length; slot++) {
+  // 逐帧轮换处理顺序：子弹是后加的先生效，固定顺序会让某一边总是“后发先至”，造成先后手偏置
+  const n = s.players.length;
+  const flip = s.tick & 1;
+  for (let k = 0; k < n; k++) {
+    const slot = flip ? n - 1 - k : k;
     const p = s.players[slot];
     if (p.downed || p.eliminated || p.hp <= 0) continue;
     updateWeaponsFor(s, slot, dt);
   }
   // 已发射的导弹在发射者倒地后仍继续飞行结算
-  for (let slot = 0; slot < s.players.length; slot++) {
-    updateMissiles(s, slot, dt);
+  for (let k = 0; k < n; k++) {
+    updateMissiles(s, flip ? n - 1 - k : k, dt);
   }
 }
 
@@ -66,7 +70,7 @@ function updateWeaponsFor(s: Sim, slot: number, dt: number): void {
 
 function firePulse(s: Sim, slot: number, lvl: WeaponLevel): boolean {
   const p = s.players[slot];
-  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE);
+  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE, undefined, slot);
   if (!target) return false;
 
   const base = Math.atan2(target.y - p.y, target.x - p.x);
@@ -102,7 +106,7 @@ function tickAura(s: Sim, slot: number, lvl: WeaponLevel): boolean {
   let touched = false;
 
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.ghost === slot) continue;
     const dx = e.x - p.x;
     const dy = e.y - p.y;
     const rr = radius + e.r;
@@ -148,7 +152,7 @@ function updateMissiles(s: Sim, slot: number, dt: number): void {
 
     let target: Enemy | null = s.enemyById(m.target);
     if (!target) {
-      target = s.nearestEnemy(m.x, m.y, 340);
+      target = s.nearestEnemy(m.x, m.y, 340, undefined, slot);
       m.target = target ? target.id : 0;
     }
 
@@ -174,7 +178,7 @@ function updateMissiles(s: Sim, slot: number, dt: number): void {
 
 function explode(s: Sim, x: number, y: number, radius: number, dmg: number, owner: number): void {
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.ghost === owner) continue;
     const dx = e.x - x;
     const dy = e.y - y;
     const rr = radius + e.r;
@@ -186,7 +190,7 @@ function explode(s: Sim, x: number, y: number, radius: number, dmg: number, owne
 
 function fireBolt(s: Sim, slot: number, lvl: WeaponLevel, src: WeaponId = 'bolt'): boolean {
   const p = s.players[slot];
-  const first = s.nearestEnemy(p.x, p.y, BOLT_RANGE);
+  const first = s.nearestEnemy(p.x, p.y, BOLT_RANGE, undefined, slot);
   if (!first) return false;
 
   const jumps = lvl.jumps ?? 2;
@@ -200,7 +204,7 @@ function fireBolt(s: Sim, slot: number, lvl: WeaponLevel, src: WeaponId = 'bolt'
     pts.push(node.x, node.y);
     s.hit(node, dmg, src, node.x - p.x, node.y - p.y, 30, slot);
     dmg *= 0.85;
-    node = visited.length > jumps ? null : s.nearestEnemy(node.x, node.y, BOLT_JUMP_RANGE, visited);
+    node = visited.length > jumps ? null : s.nearestEnemy(node.x, node.y, BOLT_JUMP_RANGE, visited, slot);
   }
 
   s.events.push({ type: 'zap', pts, slot });
@@ -210,7 +214,7 @@ function fireBolt(s: Sim, slot: number, lvl: WeaponLevel, src: WeaponId = 'bolt'
 // 崩解脉冲：脉冲枪 + 追踪导弹的融合产物，弹体命中后爆炸
 function fireNova(s: Sim, slot: number, lvl: WeaponLevel): boolean {
   const p = s.players[slot];
-  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE);
+  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE, undefined, slot);
   if (!target) return false;
 
   const base = Math.atan2(target.y - p.y, target.x - p.x);
@@ -247,7 +251,7 @@ function tickVortex(s: Sim, slot: number, lvl: WeaponLevel): boolean {
   const radius = lvl.radius ?? 150;
   let touched = false;
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.ghost === slot) continue;
     const dx = e.x - p.x;
     const dy = e.y - p.y;
     const rr = radius + e.r;
@@ -273,7 +277,7 @@ function updateBlades(s: Sim, slot: number): void {
   const radius = lvl.radius ?? 84;
 
   for (const e of s.enemies) {
-    if (e.hp <= 0 || e.bladeT > 0) continue;
+    if (e.hp <= 0 || e.bladeT > 0 || e.ghost === slot) continue;
     for (let i = 0; i < count; i++) {
       const a = p.bladeAngle + (i * Math.PI * 2) / count;
       const bx = p.x + Math.cos(a) * radius;

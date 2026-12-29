@@ -4,12 +4,16 @@ import {
   CHARGER,
   COOP,
   DURATION,
+  DUEL,
+  DUEL_OPENING_PASSIVES,
+  DUEL_OPENING_WEAPONS,
   ENDLESS_CAP,
   ENDLESS_SPAWN_R,
   ELITE_RAGE,
   EVENTS,
   MAX_ENEMIES,
   MAX_SLOTS,
+  PASSIVES,
   PLAYER_BASE,
   REROLLS,
   SHIELD_CD,
@@ -22,7 +26,7 @@ import {
   xpForLevel,
 } from './config';
 import type { EnemyKind, GemKind, WeaponId, PassiveId, Mode, DealId } from './config';
-import { rollUpgrades, applyUpgrade, ownedSlots } from './upgrades';
+import { rollUpgrades, applyUpgrade, ownedSlots, applyPassive } from './upgrades';
 import type { UpgradeOption } from './upgrades';
 import { updateWeapons } from './weapons';
 
@@ -98,6 +102,8 @@ export interface Enemy {
   // 行为状态机：0 常规 / 1 蓄力（冲锋者）或点燃引线（自爆虫）/ 2 冲刺 / 3 后摇；母体：1 = 狂暴阶段
   state: number;
   timer: number;
+  // 1v1 决斗：幻影对手（值为玩家槽位），只当靶子，不参与 AI / 渲染 / 快照
+  ghost?: number;
 }
 
 export interface Bullet {
@@ -176,9 +182,10 @@ export type SimEvent =
   | { type: 'hit'; x: number; y: number; amount: number; crit: boolean; src: DmgSource; slot?: number }
   | { type: 'death'; x: number; y: number; kind: EnemyKind }
   | { type: 'blast'; x: number; y: number; r: number }
+  | { type: 'roundEnd'; winner: number; score0: number; score1: number }
   | { type: 'podopen'; x: number; y: number }
   | { type: 'enrage'; x: number; y: number }
-  | { type: 'hurt'; amount: number; slot?: number }
+  | { type: 'hurt'; amount: number; slot?: number; from?: number }
   | { type: 'block'; x: number; y: number; slot?: number }
   | { type: 'pickup'; x: number; y: number; kind: GemKind; value: number; slot?: number }
   | { type: 'shoot'; weapon: WeaponId; slot?: number }
@@ -270,9 +277,20 @@ export class Sim {
   private spawnMul: number;
   readonly mode: Mode;
   readonly endless: boolean;
+  readonly duel: boolean;
   playerCount: number;
 
+  // 1v1 决斗状态：回合、比分、回合阶段（fight / break）、胜者
+  round = 1;
+  roundPhase: 'fight' | 'break' = 'fight';
+  breakT = 0;
+  score: [number, number] = [0, 0];
+  duelWinner = -1;
+  duelDamage: [number, number] = [0, 0];
+  roundTime = 0;
+
   rng: Rng;
+  tick = 0;
   phase: Phase = 'over';
   t = 0;
   players: PlayerState[];
@@ -308,13 +326,19 @@ export class Sim {
     this.playerCount = opts.players === 2 ? 2 : 1;
     this.mode = opts.mode ?? (this.playerCount === 2 ? 'coop' : 'solo');
     this.endless = this.mode === 'endless';
+    this.duel = this.mode === 'duel';
     if (this.endless) this.duration = opts.duration ?? ENDLESS_CAP;
+    if (this.duel) this.duration = opts.duration ?? DUEL.DURATION;
     // 地图大于屏幕时，敌人从视野外一圈刷出，避免长距离赶路
     this.spawnR = this.playerCount === 2
       ? Math.min(Math.hypot(this.w, this.h) / 2 + COOP.SPAWN_MARGIN, 900)
       : Math.min(Math.hypot(this.w, this.h) / 2 + 70, ENDLESS_SPAWN_R);
     this.maxEnemies = this.playerCount === 2 ? COOP.MAX_ENEMIES : MAX_ENEMIES;
     this.spawnMul = this.playerCount === 2 ? COOP.SPAWN_MUL : 1;
+    if (this.duel) {
+      this.maxEnemies = DUEL.MAX_ENEMIES;
+      this.spawnMul = DUEL.SPAWN_MUL;
+    }
     this.rng = new Rng(opts.seed ?? 1);
     this.players = this.makePlayers(this.playerCount);
   }
@@ -350,6 +374,10 @@ export class Sim {
     if (playerCount !== undefined) this.playerCount = playerCount === 2 ? 2 : 1;
     this.maxEnemies = this.playerCount === 2 ? COOP.MAX_ENEMIES : MAX_ENEMIES;
     this.spawnMul = this.playerCount === 2 ? COOP.SPAWN_MUL : 1;
+    if (this.duel) {
+      this.maxEnemies = DUEL.MAX_ENEMIES;
+      this.spawnMul = DUEL.SPAWN_MUL;
+    }
     this.rng = new Rng(seed);
     this.phase = 'playing';
     this.t = 0;
@@ -385,6 +413,17 @@ export class Sim {
     this.wave = 0;
     this.nextId = 1;
     this.nextEntityId = 1;
+    if (this.duel) {
+      this.score = [0, 0];
+      this.duelWinner = -1;
+      this.duelDamage = [0, 0];
+      this.round = 1;
+      this.roundPhase = 'fight';
+      this.breakT = 0;
+      this.roundTime = 0;
+      this.scriptIdx = SCRIPT.length;
+      this.beginRound();
+    }
   }
 
   setMove(x: number, y: number, slot = 0): void {
@@ -473,6 +512,17 @@ export class Sim {
 
   step(dt: number): void {
     if (this.phase !== 'playing') return;
+    this.tick++;
+    if (this.duel) {
+      this.roundTime += dt;
+      // 回合间休息：只倒计时，清场后自动开下一回合
+      if (this.roundPhase === 'break') {
+        this.clearField();
+        this.breakT -= dt;
+        if (this.breakT <= 0) this.beginRound();
+        return;
+      }
+    }
     this.t = Math.min(this.t + dt, this.duration);
 
     this.updatePlayers(dt);
@@ -484,10 +534,21 @@ export class Sim {
     this.updateEBullets(dt);
     this.updateGems(dt);
     if (this.enemies.some(e => e.hp <= 0)) this.enemies = this.enemies.filter(e => e.hp > 0);
+    // 决斗：血量归零的在帧末统一判负；同一帧双双倒下算平局（重赛本回合）
+    if (this.duel && this.roundPhase === 'fight') {
+      const a = this.players[0].hp <= 0;
+      const b = this.players[1].hp <= 0;
+      if (a || b) this.finishRound(a && b ? -1 : a ? 1 : 0);
+    }
+    // 决斗：回合在更新途中结束（被击倒）时，等这一帧的更新全部走完再清场，避免遍历中被替换的数组
+    if (this.duel && this.roundPhase === 'break') this.clearField();
 
     if (this.phase === 'playing' && this.playerCount === 2 && !this.hasActivePlayer()) this.finish(false);
     // 无尽模式跑满 60 分钟按“结束”处理，不算通关
-    if (this.phase === 'playing' && this.t >= this.duration) this.finish(!this.endless);
+    if (this.phase === 'playing' && this.t >= this.duration) {
+      if (this.duel) this.finishRound(this.duelTimeWinner());
+      else this.finish(!this.endless);
+    }
   }
 
   choose(index: number, slot = 0): boolean {
@@ -519,6 +580,24 @@ export class Sim {
     this.rerollsBy[slot]--;
     this.choicesBy[slot] = rollUpgrades(this, slot);
     this.events.push({ type: 'reroll', left: this.rerollsBy[slot], slot });
+    return true;
+  }
+
+  // 兜底：替某位玩家自动选掉一次升级（断线托管 / 超时 / 脚本用），保证不会卡在选卡阶段
+  autoPick(slot = 0): boolean {
+    if (this.phase !== 'levelup' || (this.pendingBy[slot] ?? 0) <= 0) return false;
+    if (!this.choicesBy[slot] || this.choicesBy[slot].length === 0) this.choicesBy[slot] = rollUpgrades(this, slot);
+    const n = this.choicesBy[slot].length;
+    for (let i = 0; i < n; i++) {
+      if (this.choose(i, slot)) return true;
+    }
+    // 理论上走不到：三张卡都选不了时直接扣掉这一次待选，避免整局卡死
+    this.pendingBy[slot]--;
+    this.choicesBy[slot] = [];
+    if (!this.anyPending()) {
+      this.choicesBy = this.choicesBy.map(() => []);
+      this.phase = 'playing';
+    }
     return true;
   }
 
@@ -573,11 +652,13 @@ export class Sim {
     return this.rerollsBy[slot] || 0;
   }
 
-  nearestEnemy(x: number, y: number, maxDist: number, skip?: number[]): Enemy | null {
+  // slot：索敌方。决斗里会跳过自己的幻影对手（它就在自己脚下），但会把对手的幻影当目标
+  nearestEnemy(x: number, y: number, maxDist: number, skip?: number[], slot = -1): Enemy | null {
     let best: Enemy | null = null;
     let bestD = maxDist * maxDist;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
+      if (e.ghost !== undefined && e.ghost === slot) continue;
       if (skip && skip.indexOf(e.id) >= 0) continue;
       const dx = e.x - x;
       const dy = e.y - y;
@@ -619,6 +700,12 @@ export class Sim {
     const p = this.players[owner] || this.player;
     const crit = this.rng.next() < p.crit;
     const dmg = Math.max(1, Math.round(base * p.dmgMul * (crit ? p.critMul : 1)));
+    // 决斗：幻影对手代表另一名玩家，伤害直接结算到本人
+    if (e.ghost !== undefined) {
+      this.duelHit(e.ghost, owner, dmg, src, crit);
+      e.hp = this.players[e.ghost].hp;
+      return;
+    }
     p.damageDealt += Math.min(Math.max(0, e.hp), dmg);
     e.hp -= dmg;
     e.flash = 0.09;
@@ -639,9 +726,10 @@ export class Sim {
     if (e.hp <= 0) this.kill(e, owner);
   }
 
-  hurt(amount: number, slot = 0): void {
+  hurt(amount: number, slot = 0, from = -1): void {
     const p = this.players[slot];
-    if (!p || this.phase !== 'playing' || p.invuln > 0 || p.downed || p.eliminated) return;
+    if (!p || this.phase !== 'playing' || p.invuln > 0 || p.downed || p.eliminated || p.hp <= 0) return;
+    if (this.duel && this.roundPhase !== 'fight') return;
 
     const phaseLv = p.passives.phase ?? 0;
     if (phaseLv > 0 && p.shieldTimer <= 0) {
@@ -653,10 +741,12 @@ export class Sim {
 
     const dmg = Math.max(1, Math.round(amount * p.dmgTakenMul - p.armor));
     p.hp -= dmg;
-    p.invuln = 0.55;
-    this.events.push({ type: 'hurt', amount: dmg, slot });
+    p.invuln = this.duel ? DUEL.HIT_INVULN : 0.55;
+    this.events.push({ type: 'hurt', amount: dmg, slot, from });
     if (p.hp <= 0) {
       p.hp = 0;
+      // 决斗：血量归零先记下，帧末统一判负（同一帧双双倒下算平局）
+      if (this.duel) return;
       if (this.playerCount === 1) {
         this.phase = 'over';
         this.victory = false;
@@ -714,6 +804,11 @@ export class Sim {
   }
 
   spawnAt(kind: EnemyKind, angle: number, distMul = 1): Enemy {
+    // 决斗：单屏竞技场没有场外，野怪从场地边缘刷入
+    if (this.duel) {
+      const pt = this.duelEdgePoint();
+      return this.spawnEnemy(kind, pt.x, pt.y);
+    }
     const r = this.spawnR * distMul + this.rng.range(-24, 24);
     const a = this.spawnAnchor();
     return this.spawnEnemy(kind, a.x + Math.cos(angle) * r, a.y + Math.sin(angle) * r);
@@ -724,6 +819,10 @@ export class Sim {
   }
 
   spawnRing(kind: EnemyKind, n: number, distMul: number): void {
+    if (this.duel) {
+      for (let i = 0; i < n; i++) this.spawnAt(kind, 0);
+      return;
+    }
     const a0 = this.rng.range(0, Math.PI * 2);
     const r = this.spawnR * distMul;
     const c = this.spawnAnchor();
@@ -737,6 +836,31 @@ export class Sim {
 
   addXp(v: number, slot = 0): void {
     const collector = this.players[slot] || this.player;
+    // 决斗：经验各自独立，不共享等级
+    if (this.duel) {
+      if (this.roundPhase !== 'fight' || collector.hp <= 0) return;
+      collector.xp += v * collector.xpMul;
+      let up = 0;
+      while (collector.xp >= collector.xpNext) {
+        collector.xp -= collector.xpNext;
+        collector.level++;
+        collector.xpNext = xpForLevel(collector.level);
+        up++;
+      }
+      if (up > 0) {
+        collector.hp = Math.min(collector.maxHp, collector.hp + DUEL.LEVEL_HEAL * up);
+        this.pendingBy[slot] += up;
+      }
+      if (this.anyPending()) {
+        if (this.phase === 'playing') this.phase = 'levelup';
+        // 同一帧里两人都可能升级：谁的卡还没发就补发谁的，不能只发给先升级的一方
+        for (let i = 0; i < this.players.length; i++) {
+          if (this.pendingBy[i] > 0 && this.choicesBy[i].length === 0) this.choicesBy[i] = rollUpgrades(this, i);
+        }
+        this.events.push({ type: 'levelup', level: collector.level, slot });
+      }
+      return;
+    }
     const lead = this.players[0];
     lead.xp += v * collector.xpMul;
     let gained = 0;
@@ -769,6 +893,142 @@ export class Sim {
     this.victory = victory;
     this.choicesBy = this.choicesBy.map(() => []);
     this.events.push(victory ? { type: 'win' } : { type: 'die' });
+  }
+
+  // ===== 1v1 决斗 =====
+
+  // 开一个新回合：清场、双方回到出生点、装备重置、发随机开局补给、重建幻影对手
+  private beginRound(): void {
+    this.t = 0;
+    this.roundPhase = 'fight';
+    this.breakT = 0;
+    this.enemies = [];
+    this.bullets = [];
+    this.missiles = [];
+    this.ebullets = [];
+    this.gems = [];
+    this.pods = [];
+    this.hazards = [];
+    this.spawnAcc = 0;
+    this.eventQueue = this.planEvents();
+    this.choicesBy = this.players.map(() => []);
+    this.pendingBy = this.players.map(() => 0);
+    // 本回合补给双方拿到同一件（开局公平；每回合随机换）
+    const gift = this.rollOpening();
+    let giftName = '';
+    for (const p of this.players) {
+      const slot = p.slot;
+      Object.assign(p, freshPlayer(slot));
+      p.maxHp = Math.round(p.maxHp * DUEL.HP_MUL);
+      p.hp = p.maxHp;
+      p.x = slot === 0 ? -DUEL.SPAWN_X : DUEL.SPAWN_X;
+      p.y = 0;
+      p.invuln = DUEL.START_INVULN;
+      p.aim = slot === 0 ? 0 : Math.PI;
+      p.weapons.pulse = { lv: 1, t: 0.2 };
+      giftName = this.giveOpening(p, gift);
+    }
+    this.spawnGhosts();
+    this.alert(`第 ${this.round} 回合 · 本回合补给：${giftName}`);
+  }
+
+  // 随机一把非初始武器或一个被动
+  private rollOpening(): WeaponId | PassiveId {
+    const total = DUEL_OPENING_WEAPONS.length + DUEL_OPENING_PASSIVES.length;
+    const i = this.rng.int(total);
+    return i < DUEL_OPENING_WEAPONS.length ? DUEL_OPENING_WEAPONS[i] : DUEL_OPENING_PASSIVES[i - DUEL_OPENING_WEAPONS.length];
+  }
+
+  // 开局补给：发一把非初始武器 Lv1 或一个被动 Lv1
+  private giveOpening(p: PlayerState, id: WeaponId | PassiveId): string {
+    if ((DUEL_OPENING_WEAPONS as string[]).indexOf(id) >= 0) {
+      p.weapons[id as WeaponId] = { lv: 1, t: 0.3 };
+      return WEAPONS[id as WeaponId].name;
+    }
+    p.passives[id as PassiveId] = 1;
+    applyPassive(p, id as PassiveId);
+    return PASSIVES[id as PassiveId].name;
+  }
+
+  private spawnGhosts(): void {
+    for (const p of this.players) {
+      this.enemies.push({
+        id: this.nextId++, kind: 'duelist', x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, r: p.r + 4,
+        speed: 0, dmg: 0, score: 0, kx: 0, ky: 0, flash: 0, atkCd: 0, bladeT: 0, shootCd: 99,
+        ang: p.aim, wob: 0, state: 0, timer: 0, ghost: p.slot,
+      });
+    }
+  }
+
+  // 玩家武器命中幻影对手：伤害结算到对方身上，并计入造成伤害统计
+  private duelHit(slot: number, owner: number, dmg: number, src: DmgSource, crit: boolean): void {
+    const tp = this.players[slot];
+    const op = this.players[owner];
+    if (!tp || !op || tp.eliminated || tp.hp <= 0 || this.roundPhase !== 'fight') return;
+    this.events.push({ type: 'hit', x: tp.x + this.rng.range(-6, 6), y: tp.y - 12, amount: dmg, crit, src, slot: owner });
+    const before = tp.hp;
+    this.hurt(dmg, slot, owner);
+    const dealt = Math.max(0, before - tp.hp);
+    if (dealt > 0) {
+      op.damageDealt += dealt;
+      this.duelDamage[owner] += dealt;
+    }
+  }
+
+  // 回合时间到：血量百分比高者胜，完全相同判平局
+  private duelTimeWinner(): number {
+    const a = this.players[0];
+    const b = this.players[1];
+    const ra = a.hp / a.maxHp;
+    const rb = b.hp / b.maxHp;
+    if (Math.abs(ra - rb) < 1e-6) return -1;
+    return ra > rb ? 0 : 1;
+  }
+
+  private finishRound(winner: number): void {
+    if (!this.duel || this.roundPhase !== 'fight') return;
+    this.roundPhase = 'break';
+    this.breakT = DUEL.BREAK;
+    this.choicesBy = this.players.map(() => []);
+    this.pendingBy = this.players.map(() => 0);
+    if (this.phase === 'levelup') this.phase = 'playing';
+    if (winner >= 0) this.score[winner]++;
+    this.events.push({ type: 'roundEnd', winner, score0: this.score[0], score1: this.score[1] });
+    if (winner >= 0 && this.score[winner] >= DUEL.WINS) {
+      this.duelWinner = winner;
+      this.phase = 'over';
+      this.victory = winner === 0;
+      this.events.push({ type: 'win' });
+      return;
+    }
+    // 平局（同归于尽）不记分、不加回合数：原回合重赛
+    if (winner >= 0) this.round++;
+  }
+
+  // 清掉场上的野怪、弹幕、宝石与事件物
+  private clearField(): void {
+    this.enemies = [];
+    this.bullets = [];
+    this.missiles = [];
+    this.ebullets = [];
+    this.gems = [];
+    this.pods = [];
+    this.hazards = [];
+  }
+
+  // 场地边缘随机一点（决斗野怪出生点）
+  private duelEdgePoint(): { x: number; y: number } {
+    const m = DUEL.EDGE_MARGIN;
+    const hw = Math.max(20, this.w / 2 - m);
+    const hh = Math.max(20, this.h / 2 - m);
+    let r = this.rng.next() * 4 * (hw + hh);
+    if (r < 2 * hw) return { x: -hw + r, y: -hh };
+    r -= 2 * hw;
+    if (r < 2 * hh) return { x: hw, y: -hh + r };
+    r -= 2 * hh;
+    if (r < 2 * hw) return { x: hw - r, y: hh };
+    r -= 2 * hw;
+    return { x: -hw, y: hh - r };
   }
 
   private dropGem(x: number, y: number, kind: GemKind, value: number): void {
@@ -915,6 +1175,19 @@ export class Sim {
       p.x = Math.max(-bx, Math.min(bx, p.x));
       p.y = Math.max(-by, Math.min(by, p.y));
       p.aimT = Math.max(0, p.aimT - dt);
+    }
+    // 决斗：幻影对手每帧跟随本人（位置 / 血量 / 朝向）
+    if (this.duel) {
+      for (const e of this.enemies) {
+        if (e.ghost === undefined) continue;
+        const q = this.players[e.ghost];
+        if (!q) continue;
+        e.x = q.x;
+        e.y = q.y;
+        e.hp = q.hp;
+        e.maxHp = q.maxHp;
+        e.ang = q.aim;
+      }
     }
   }
 
@@ -1093,7 +1366,9 @@ export class Sim {
     if (this.endless) this.updateEndlessWaves();
 
     // 场上太挤就先缓一缓，别让劣势滚雪球
-    if (this.enemies.length < this.maxEnemies) this.spawnAcc += spawnRate(this.t) * this.spawnMul * dt;
+    // 决斗：每回合刷怪倍率略升
+    const duelRamp = this.duel ? 1 + DUEL.SPAWN_RAMP * (this.round - 1) : 1;
+    if (this.enemies.length < this.maxEnemies) this.spawnAcc += spawnRate(this.t) * this.spawnMul * duelRamp * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       if (this.enemies.length >= this.maxEnemies) continue;
@@ -1147,6 +1422,7 @@ export class Sim {
     const es = this.enemies;
     for (const e of es) {
       if (e.hp <= 0) continue;
+      if (e.ghost !== undefined) continue;
       e.flash = Math.max(0, e.flash - dt);
       e.atkCd = Math.max(0, e.atkCd - dt);
       e.bladeT = Math.max(0, e.bladeT - dt);
@@ -1355,9 +1631,11 @@ export class Sim {
     for (let i = 0; i < es.length; i++) {
       const a = es[i];
       if (a.hp <= 0) continue;
+      if (a.ghost !== undefined) continue;
       for (let j = i + 1; j < es.length; j++) {
         const b = es[j];
         if (b.hp <= 0) continue;
+        if (b.ghost !== undefined) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const min = a.r + b.r - 2;
@@ -1387,9 +1665,19 @@ export class Sim {
   }
 
   private updateBullets(dt: number): void {
+    // 逐帧轮换两边子弹的结算顺序：固定顺序会让某一边总是“后发先至”，造成先后手偏置
+    const n = this.players.length;
+    const flip = this.tick & 1;
+    for (let k = 0; k < n; k++) {
+      this.updateBulletsOf(flip ? n - 1 - k : k, dt);
+    }
+  }
+
+  private updateBulletsOf(owner: number, dt: number): void {
     const es = this.enemies;
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (b.owner !== owner) continue;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;

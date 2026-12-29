@@ -171,6 +171,11 @@ export function applySnapshotToSim(renderSim: Sim, s: SnapshotData): void {
   renderSim.kills = s.kills;
   renderSim.victory = s.victory;
   renderSim.phase = s.phase === 1 ? 'levelup' : s.phase === 2 ? 'over' : 'playing';
+  renderSim.round = s.duel.round;
+  renderSim.score = [s.duel.score0, s.duel.score1];
+  renderSim.roundPhase = s.duel.phase ? 'break' : 'fight';
+  renderSim.breakT = s.duel.breakT;
+  renderSim.duelWinner = s.duel.winner;
 
   for (const ps of s.players) {
     const target = renderSim.players[ps.slot];

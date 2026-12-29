@@ -25,6 +25,8 @@ export class Hud {
   private joyG: Graphics;
   private mateG: Graphics;
   private mateText: Label;
+  private duelPill: Node;
+  private duelScore: Label;
   private exitBtn: ButtonRefs;
   private netTag: Label;
   private netTagText = '';
@@ -133,13 +135,24 @@ export class Hud {
     this.mateText.node.setPosition(visW / 2 - 128, top - 116, 0);
     this.mateG = graphicsNode('mateBar', this.root);
 
+    // 1v1 决斗记分板：你 x : y 对手 · 第 n 回合
+    this.duelPill = uiNode('duelPill', this.root, 420, 44);
+    // 放在退出按钮与对手状态条下方，避免互相遮挡
+    this.duelPill.setPosition(0, top - 176, 0);
+    const dg = this.duelPill.addComponent(Graphics);
+    roundRect(dg, 0, 0, 420, 44, 22, hexColor('#160a1c', 0.9));
+    strokeRound(dg, 0, 0, 420, 44, 22, COLOR.danger, 2, 0.9);
+    this.duelScore = labelNode('duelScore', this.duelPill, '', 24, COLOR.text, { bold: true, width: 400 });
+    this.duelPill.active = false;
+
     this.exitBtn = buttonNode(this.root, 'hudExit', { x: 0, y: top + HUD_EXIT_Y_OFFSET, w: 92, h: 44 }, '退出', 20, COLOR.panel, COLOR.dim, () => onExit?.(), COLOR.line);
 
     this.netTag = labelNode('netTag', this.root, '', 20, COLOR.dim, { width: 300, align: 'left' });
     this.netTag.node.setPosition(-visW / 2 + 170, -visH / 2 + 44, 0);
 
     this.alertLabel = labelNode('alert', this.root, '', 46, COLOR.gold, { bold: true, width: 620 });
-    this.alertLabel.node.setPosition(0, top - 210, 0);
+    // 让出顶部记分条的位置，避免回合提示压住“你 x : y 对手”
+    this.alertLabel.node.setPosition(0, top - 250, 0);
     const outline = this.alertLabel.node.addComponent(LabelOutline);
     outline.color = hexColor('#04101f');
     outline.width = 6;
@@ -178,6 +191,8 @@ export class Hud {
     this.timer.string = '01:30';
     this.mateText.string = '';
     this.mateG.clear();
+    this.duelPill.active = false;
+    this.duelScore.string = '';
   }
 
   setHint(text: string): void {
@@ -226,6 +241,7 @@ export class Hud {
     const p = sim.players[localSlot] || sim.player;
     const top = this.top;
     const isCoop = sim.playerCount === 2;
+    const isDuel = sim.duel;
 
     const hp = p.eliminated ? 0 : Math.max(0, Math.ceil(p.hp));
     const max = p.maxHp;
@@ -286,9 +302,9 @@ export class Hud {
         const key = `${Math.round(q.hp)}|${q.maxHp}|${q.downed ? Math.ceil(q.bleedOut) : 0}|${q.eliminated}|${q.ai}|${Math.round(q.reviveProgress * 10)}`;
         if (key !== this.lastMateKey) {
           this.lastMateKey = key;
-          let label = `队友 ${Math.ceil(q.hp)}/${q.maxHp}`;
+          let label = `${isDuel ? '对手' : '队友'} ${Math.ceil(q.hp)}/${q.maxHp}`;
           let frac = q.hp / q.maxHp;
-          let col = COLOR.hp;
+          let col = isDuel ? COLOR.danger : COLOR.hp;
           if (q.eliminated) {
             label = '队友已出局';
             frac = 0;
@@ -298,7 +314,7 @@ export class Hud {
             frac = q.reviveProgress > 0.02 ? q.reviveProgress : Math.max(0, q.bleedOut / COOP.BLEED_OUT);
             col = q.reviveProgress > 0.02 ? COLOR.good : COLOR.danger;
           } else if (q.ai) {
-            label = `搭档 ${Math.ceil(q.hp)} (AI)`;
+            label = `${isDuel ? '对手' : '搭档'} ${Math.ceil(q.hp)} (AI)`;
           }
           this.mateText.string = label;
           this.mateText.color = hexColor(col === COLOR.dim ? COLOR.dim : COLOR.text);
@@ -318,6 +334,19 @@ export class Hud {
       this.mateText.node.active = false;
       this.mateG.node.active = false;
       this.netTag.node.active = false;
+    }
+
+    // 决斗记分板：只在决斗模式显示
+    if (isDuel) {
+      const myScore = sim.score[localSlot] ?? 0;
+      const hisScore = sim.score[localSlot === 0 ? 1 : 0] ?? 0;
+      const text = sim.roundPhase === 'break'
+        ? `第 ${sim.round} 回合 · 下一回合 ${Math.max(0, Math.ceil(sim.breakT))}`
+        : `你 ${myScore} : ${hisScore} 对手 · 第 ${sim.round} 回合`;
+      if (text !== this.duelScore.string) this.duelScore.string = text;
+      if (!this.duelPill.active) this.duelPill.active = true;
+    } else if (this.duelPill.active) {
+      this.duelPill.active = false;
     }
 
     if (this.alertLife > 0) {

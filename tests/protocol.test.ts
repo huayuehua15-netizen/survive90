@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COOP, Sim } from '../assets/scripts/core/index';
+import { COOP, DUEL, Sim } from '../assets/scripts/core/index';
 import { INTERP_DELAY_MS, buildSnapshot, decodeSnapshot, encodeSnapshot } from '../assets/scripts/net/protocol';
 import { SnapshotBuffer, applySnapshotToSim } from '../assets/scripts/net/interpolate';
 
@@ -125,4 +125,53 @@ test('SnapshotBuffer 根据时钟偏移与插值延迟做平滑插值', () => {
   assert.ok(latest);
   near(latest!.players[1].x, x0 + 100, 0.01);
   assert.equal(latest!.tick, 2);
+});
+
+test('决斗快照：duel 字段往返一致，幻影对手不进快照，回放模拟能同步回合状态', () => {
+  const s = new Sim({ width: DUEL.W, height: DUEL.H, players: 2, seed: 5, mode: 'duel' });
+  s.start(5, 2);
+  for (let i = 0; i < 300; i++) {
+    if (s.phase === 'levelup') {
+      s.autoPick(0);
+      s.autoPick(1);
+      continue;
+    }
+    s.step(1 / 60);
+  }
+  const a = buildSnapshot(s, 77, 1700000000000, [false, false]);
+  assert.equal(a.duel.round, s.round);
+  assert.deepEqual([a.duel.score0, a.duel.score1], [s.score[0], s.score[1]]);
+  assert.equal(a.duel.phase, s.roundPhase === 'break' ? 1 : 0);
+  assert.equal(a.duel.winner, s.duelWinner);
+  assert.equal(a.enemies.some((e) => e.kind === 'duelist'), false, '幻影对手不应进快照');
+  assert.equal(a.players.length, 2);
+  assert.ok(Math.abs(a.players[0].x + DUEL.SPAWN_X) < 1e-3 && Math.abs(a.players[1].x - DUEL.SPAWN_X) < 1e-3);
+  const b = decodeSnapshot(encodeSnapshot(a));
+  assert.equal(b.duel.round, a.duel.round);
+  assert.equal(b.duel.score0, a.duel.score0);
+  assert.equal(b.duel.score1, a.duel.score1);
+  assert.equal(b.duel.phase, a.duel.phase);
+  assert.equal(b.duel.winner, a.duel.winner);
+  near(b.duel.breakT, a.duel.breakT, 1e-3);
+
+  // 回合切换 / 休息倒计时 / 胜者 都能带过去
+  s.score = [1, 0];
+  s.roundPhase = 'break';
+  s.breakT = 2.5;
+  s.round = 2;
+  s.duelWinner = 0;
+  const c = decodeSnapshot(encodeSnapshot(buildSnapshot(s, 78, 1700000000000, [false, false])));
+  assert.deepEqual(c.duel, { round: 2, score0: 1, score1: 0, phase: 1, breakT: 2.5, winner: 0 });
+  assert.equal(c.enemies.length, 0);
+
+  // 回放侧：applySnapshotToSim 同步 duel 字段
+  const replay = new Sim({ width: DUEL.W, height: DUEL.H, players: 2, seed: 6, mode: 'duel' });
+  replay.start(6, 2);
+  applySnapshotToSim(replay, c);
+  assert.equal(replay.round, 2);
+  assert.deepEqual(replay.score, [1, 0]);
+  assert.equal(replay.roundPhase, 'break');
+  near(replay.breakT, 2.5, 1e-3);
+  assert.equal(replay.duelWinner, 0);
+  assert.equal(replay.enemies.length, 0);
 });

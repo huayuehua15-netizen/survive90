@@ -11,6 +11,8 @@ import { attachAmbient } from './Ambient';
 export interface PanelHooks {
   onStart: () => void;
   onStartEndless: () => void;
+  onStartDuel: () => void;
+  onStartDuelSolo: () => void;
   onStartCoop: () => void;
   onRank: () => void;
   onToggleMute: () => void;
@@ -47,6 +49,11 @@ export interface OverExtra {
   rankText?: string;
   rematchText?: string;
   coopLine?: string;
+  // 决斗等自定义结算：标题 / 副标题 / 大号比分 / 明细行
+  title?: string;
+  sub?: string;
+  bigScore?: string;
+  rows?: [string, string][];
 }
 
 function tapScale(node: Node): void {
@@ -134,16 +141,17 @@ export class Panels {
 
     this.menuButton('soloBtn', MENU.solo, '单人 90 秒', '活满 90 秒即通关', 38, COLOR.accent, '#06101f', () => hooks.onStart());
     this.menuButton('endlessBtn', MENU.endless, '无尽模式', '不限时 · 难度持续爬升', 38, '#ff7a45', '#2a0d04', () => hooks.onStartEndless());
+    this.menuButton('duelBtn', MENU.duel, '1v1 决斗', '三局两胜 · 单屏对射', 38, COLOR.danger, '#2a0612', () => hooks.onStartDuel());
     this.menuButton('coopBtn', MENU.coop, '双人联机', '好友房 / 快速匹配 · 倒地救援', 38, COLOR.gold, '#1d1500', () => hooks.onStartCoop());
     buttonNode(this.menu, 'rankBtn', MENU.rank, '排行榜', 30, COLOR.panel, COLOR.text, () => hooks.onRank(), COLOR.line);
     this.menuMuteBtn = buttonNode(this.menu, 'muteBtn', MENU.mute, '音效：开', 28, COLOR.panel, COLOR.text, () => hooks.onToggleMute(), COLOR.line);
 
     const hint1 = labelNode('hint1', this.menu, '按住屏幕拖动移动，武器自动开火', 24, COLOR.dim, { width: 640 });
-    hint1.node.setPosition(0, -304, 0);
-    const hint2 = labelNode('hint2', this.menu, '双人合作：倒地后队友靠近 2.4 秒即可救起', 22, COLOR.dim, { width: 660 });
-    hint2.node.setPosition(0, -342, 0);
+    hint1.node.setPosition(0, -356, 0);
+    const hint2 = labelNode('hint2', this.menu, '双人合作倒地可救起 · 1v1 决斗先赢 2 回合', 22, COLOR.dim, { width: 660 });
+    hint2.node.setPosition(0, -392, 0);
     this.menuServer = pillNode(this.menu, 'serverPill', 540, 44, '', 19, COLOR.dim, '#0d1730', COLOR.line, false);
-    this.menuServer.node.parent!.setPosition(0, -392, 0);
+    this.menuServer.node.parent!.setPosition(0, -440, 0);
 
     this.pick = this.makeMask('pick', COLOR.accent, 1);
     this.pickTitle = labelNode('pickTitle', this.pick, '升级！', 68, COLOR.text, { bold: true, width: 500 });
@@ -395,11 +403,11 @@ export class Panels {
     this.pick.active = true;
   }
 
-  showWaitingChoice(level: number, mateDone: boolean): void {
+  showWaitingChoice(level: number, mateDone: boolean, duel = false): void {
     this.hideAll();
-    this.pickTitle.string = '已选好！';
-    this.pickSub.string = 'Lv.' + level + (mateDone ? ' · 即将继续' : ' · 双人同步暂停中');
-    this.pickWait.string = '等待队友选择强化…';
+    this.pickTitle.string = duel ? '对手在选强化' : '已选好！';
+    this.pickSub.string = 'Lv.' + level + (mateDone ? ' · 即将继续' : duel ? ' · 回合暂停中' : ' · 双人同步暂停中');
+    this.pickWait.string = duel ? '对手正在选择强化…\n回合已暂停，稍等片刻' : '等待队友选择强化…';
     this.pickWait.node.active = true;
     this.rerollBtn.active = false;
     for (const c of this.cards) c.node.active = false;
@@ -419,30 +427,44 @@ export class Panels {
     this.hideAll();
     const coop = sum.mode === 'coop';
     const endless = sum.mode === 'endless';
-    this.overTitle.string = endless ? '无尽模式结束' : sum.victory ? '撑住了！' : '倒下了';
-    this.overTitle.color = hexColor(endless ? COLOR.accent : sum.victory ? COLOR.gold : COLOR.danger);
-    this.overSub.string = endless
+    const duel = sum.mode === 'duel';
+    this.overTitle.string = extra.title ?? (endless ? '无尽模式结束' : sum.victory ? '撑住了！' : '倒下了');
+    this.overTitle.color = hexColor(extra.title ? (sum.victory ? COLOR.gold : COLOR.danger) : endless ? COLOR.accent : sum.victory ? COLOR.gold : COLOR.danger);
+    this.overSub.string = extra.sub ?? (endless
       ? '生存 ' + Math.floor(sum.time) + ' 秒 · 击杀 ' + sum.kills + ' 只 · 等级 ' + sum.level
       : sum.victory
         ? (coop ? '你们一起活过了 90 秒' : '你活过了 90 秒')
-        : (coop ? '队伍坚持了 ' + sum.time.toFixed(1) + ' 秒' : '坚持了 ' + sum.time.toFixed(1) + ' 秒');
-    this.overScore.string = String(sum.score);
+        : (coop ? '队伍坚持了 ' + sum.time.toFixed(1) + ' 秒' : '坚持了 ' + sum.time.toFixed(1) + ' 秒'));
+    this.overScore.string = extra.bigScore ?? String(sum.score);
     this.overNew.node.active = isNew;
     this.overNew.string = isNew ? '新纪录！' : '';
     this.overTeam.string = extra.coopLine || '';
-    this.overBest.string = '最高分 ' + best + (extra.rankText ? '   ·   ' + extra.rankText : '');
+    // 决斗不计分，只显示说明文字，不显示“最高分”
+    this.overBest.string = duel && extra.rankText ? extra.rankText : '最高分 ' + best + (extra.rankText ? '   ·   ' + extra.rankText : '');
 
-    const labels = [
+    const labels: string[] = [
       (coop ? '队伍击杀 ' : '击杀 ') + sum.kills + ' 只',
       '等级 ' + sum.level,
       (coop ? '存活生命合计 ' : '剩余生命 ') + sum.hp,
       '存活 ' + Math.floor(sum.time) + ' 秒',
       endless ? '无尽模式奖励' : coop ? '合作通关奖励' : '通关奖励',
     ];
-    const vals = [sum.killScore, sum.levelScore, sum.hpScore, sum.timeScore, sum.clearScore];
+    const vals: (number | string)[] = [sum.killScore, sum.levelScore, sum.hpScore, sum.timeScore, sum.clearScore];
+    if (extra.rows) {
+      for (let i = 0; i < 5; i++) {
+        if (i < extra.rows.length) {
+          labels[i] = extra.rows[i][0];
+          vals[i] = extra.rows[i][1];
+        } else {
+          labels[i] = '';
+          vals[i] = '';
+        }
+      }
+    }
     for (let i = 0; i < 5; i++) {
       this.overLabels[i].string = labels[i];
-      this.overVals[i].string = vals[i] > 0 ? '+' + vals[i] : '—';
+      const v = vals[i];
+      this.overVals[i].string = typeof v === 'string' ? v : v > 0 ? '+' + v : '—';
     }
 
     const canRevive = !!extra.canRevive && !sum.victory;

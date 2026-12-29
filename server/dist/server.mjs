@@ -425,6 +425,36 @@ var ELITE_RAGE = {
   SUMMON_CD: 7.5,
   SUMMON_N: 3
 };
+var DUEL = {
+  W: 720,
+  H: 1280,
+  DURATION: 45,
+  // 每回合秒数
+  WINS: 2,
+  // 先赢 2 回合
+  BREAK: 3.2,
+  // 回合之间休息
+  START_INVULN: 1.2,
+  // 开局保护
+  HIT_INVULN: 0.28,
+  // 受击无敌时间（比 PvE 短，否则对射打不出伤害）
+  SPAWN_X: 230,
+  // 出生点左右间距
+  LEVEL_HEAL: 8,
+  // 升级回血
+  HP_MUL: 1,
+  // 决斗血量倍率（调高 = 回合更久、更少被秒）
+  MAX_ENEMIES: 30,
+  // 野怪上限
+  SPAWN_MUL: 0.85,
+  // 野怪刷新倍率
+  SPAWN_RAMP: 0.18,
+  // 每回合刷怪 +18%
+  EDGE_MARGIN: 26
+  // 野怪从场地边缘出生时的内缩
+};
+var DUEL_OPENING_WEAPONS = ["blade", "aura", "missile", "bolt"];
+var DUEL_OPENING_PASSIVES = ["warhead", "overclock", "thruster", "plating", "crit", "phase"];
 var EVENTS = {
   POD_LIFE: 15,
   POD_RADIUS: 66,
@@ -470,7 +500,9 @@ var ENEMIES = {
   splitter: { hp: 50, speed: 70, r: 22, dmg: 9, xp: 3, score: 30, sprite: "splitter", size: 62, knock: 0.8 },
   charger: { hp: 44, speed: 60, r: 20, dmg: 13, xp: 3, score: 35, sprite: "charger", size: 64, knock: 0.7 },
   bomber: { hp: 26, speed: 88, r: 17, dmg: 14, xp: 2, score: 25, sprite: "bomber", size: 54, knock: 1 },
-  elite: { hp: 560, speed: 44, r: 40, dmg: 18, xp: 0, score: 300, sprite: "elite", size: 118, knock: 0.12 }
+  elite: { hp: 560, speed: 44, r: 40, dmg: 18, xp: 0, score: 300, sprite: "elite", size: 118, knock: 0.12 },
+  // 1v1 决斗的「幻影对手」：不进 AI、不渲染、不进快照，只作为武器可锁定的目标
+  duelist: { hp: 100, speed: 0, r: 18, dmg: 0, xp: 0, score: 0, sprite: "player", size: 56, knock: 0 }
 };
 function hpScale(t) {
   return 1 + 1 * Math.pow(t / DURATION, 1.6);
@@ -508,6 +540,40 @@ var Rng = class {
 };
 
 // assets/scripts/core/upgrades.ts
+function applyPassive(p, id) {
+  switch (id) {
+    case "warhead":
+      p.dmgMul += 0.14;
+      break;
+    case "overclock":
+      p.rateMul += 0.12;
+      break;
+    case "thruster":
+      p.speedMul += 0.08;
+      break;
+    case "magnet":
+      p.pickupMul += 0.28;
+      break;
+    case "plating":
+      p.maxHp += 20;
+      p.hp = Math.min(p.maxHp, p.hp + 20);
+      p.armor += 1;
+      break;
+    case "nanite":
+      p.regen += 0.7;
+      break;
+    case "battery":
+      p.xpMul += 0.15;
+      break;
+    case "crit":
+      p.crit += 0.07;
+      p.critMul += 0.15;
+      break;
+    case "phase":
+      p.shieldTimer = 0;
+      break;
+  }
+}
 var CD = (v) => v > 0 ? v.toFixed(2) + "s" : "\u5E38\u9A7B";
 function weaponStats(def, lv) {
   const l = def.levels[Math.min(def.levels.length, Math.max(1, lv)) - 1];
@@ -711,38 +777,7 @@ function applyUpgrade(s, o, slot = 0) {
     if ((p.passives[id] ?? 0) === 0 && ownedSlots(p) >= MAX_SLOTS) return;
     const lv = (p.passives[id] ?? 0) + 1;
     p.passives[id] = lv;
-    switch (id) {
-      case "warhead":
-        p.dmgMul += 0.14;
-        break;
-      case "overclock":
-        p.rateMul += 0.12;
-        break;
-      case "thruster":
-        p.speedMul += 0.08;
-        break;
-      case "magnet":
-        p.pickupMul += 0.28;
-        break;
-      case "plating":
-        p.maxHp += 20;
-        p.hp = Math.min(p.maxHp, p.hp + 20);
-        p.armor += 1;
-        break;
-      case "nanite":
-        p.regen += 0.7;
-        break;
-      case "battery":
-        p.xpMul += 0.15;
-        break;
-      case "crit":
-        p.crit += 0.07;
-        p.critMul += 0.15;
-        break;
-      case "phase":
-        p.shieldTimer = 0;
-        break;
-    }
+    applyPassive(p, id);
     return;
   }
   if (o.kind === "deal") {
@@ -794,13 +829,16 @@ function bladeLevel(p) {
   return null;
 }
 function updateWeapons(s, dt) {
-  for (let slot = 0; slot < s.players.length; slot++) {
+  const n = s.players.length;
+  const flip = s.tick & 1;
+  for (let k = 0; k < n; k++) {
+    const slot = flip ? n - 1 - k : k;
     const p = s.players[slot];
     if (p.downed || p.eliminated || p.hp <= 0) continue;
     updateWeaponsFor(s, slot, dt);
   }
-  for (let slot = 0; slot < s.players.length; slot++) {
-    updateMissiles(s, slot, dt);
+  for (let k = 0; k < n; k++) {
+    updateMissiles(s, flip ? n - 1 - k : k, dt);
   }
 }
 function updateWeaponsFor(s, slot, dt) {
@@ -830,7 +868,7 @@ function updateWeaponsFor(s, slot, dt) {
 }
 function firePulse(s, slot, lvl) {
   const p = s.players[slot];
-  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE);
+  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE, void 0, slot);
   if (!target) return false;
   const base = Math.atan2(target.y - p.y, target.x - p.x);
   p.aim = base;
@@ -862,7 +900,7 @@ function tickAura(s, slot, lvl) {
   const radius = lvl.radius ?? 100;
   let touched = false;
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.ghost === slot) continue;
     const dx = e.x - p.x;
     const dy = e.y - p.y;
     const rr = radius + e.r;
@@ -903,7 +941,7 @@ function updateMissiles(s, slot, dt) {
     m.life -= dt;
     let target = s.enemyById(m.target);
     if (!target) {
-      target = s.nearestEnemy(m.x, m.y, 340);
+      target = s.nearestEnemy(m.x, m.y, 340, void 0, slot);
       m.target = target ? target.id : 0;
     }
     if (target) {
@@ -925,7 +963,7 @@ function updateMissiles(s, slot, dt) {
 }
 function explode(s, x, y, radius, dmg, owner) {
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.ghost === owner) continue;
     const dx = e.x - x;
     const dy = e.y - y;
     const rr = radius + e.r;
@@ -936,7 +974,7 @@ function explode(s, x, y, radius, dmg, owner) {
 }
 function fireBolt(s, slot, lvl, src = "bolt") {
   const p = s.players[slot];
-  const first = s.nearestEnemy(p.x, p.y, BOLT_RANGE);
+  const first = s.nearestEnemy(p.x, p.y, BOLT_RANGE, void 0, slot);
   if (!first) return false;
   const jumps = lvl.jumps ?? 2;
   const visited = [];
@@ -948,14 +986,14 @@ function fireBolt(s, slot, lvl, src = "bolt") {
     pts.push(node.x, node.y);
     s.hit(node, dmg, src, node.x - p.x, node.y - p.y, 30, slot);
     dmg *= 0.85;
-    node = visited.length > jumps ? null : s.nearestEnemy(node.x, node.y, BOLT_JUMP_RANGE, visited);
+    node = visited.length > jumps ? null : s.nearestEnemy(node.x, node.y, BOLT_JUMP_RANGE, visited, slot);
   }
   s.events.push({ type: "zap", pts, slot });
   return true;
 }
 function fireNova(s, slot, lvl) {
   const p = s.players[slot];
-  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE);
+  const target = s.nearestEnemy(p.x, p.y, PULSE_RANGE, void 0, slot);
   if (!target) return false;
   const base = Math.atan2(target.y - p.y, target.x - p.x);
   p.aim = base;
@@ -988,7 +1026,7 @@ function tickVortex(s, slot, lvl) {
   const radius = lvl.radius ?? 150;
   let touched = false;
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.ghost === slot) continue;
     const dx = e.x - p.x;
     const dy = e.y - p.y;
     const rr = radius + e.r;
@@ -1012,7 +1050,7 @@ function updateBlades(s, slot) {
   const count = lvl.count ?? 1;
   const radius = lvl.radius ?? 84;
   for (const e of s.enemies) {
-    if (e.hp <= 0 || e.bladeT > 0) continue;
+    if (e.hp <= 0 || e.bladeT > 0 || e.ghost === slot) continue;
     for (let i = 0; i < count; i++) {
       const a = p.bladeAngle + i * Math.PI * 2 / count;
       const bx = p.x + Math.cos(a) * radius;
@@ -1072,6 +1110,15 @@ function freshPlayer(slot = 0) {
 }
 var Sim = class {
   constructor(opts) {
+    // 1v1 决斗状态：回合、比分、回合阶段（fight / break）、胜者
+    this.round = 1;
+    this.roundPhase = "fight";
+    this.breakT = 0;
+    this.score = [0, 0];
+    this.duelWinner = -1;
+    this.duelDamage = [0, 0];
+    this.roundTime = 0;
+    this.tick = 0;
     this.phase = "over";
     this.t = 0;
     this.enemies = [];
@@ -1103,10 +1150,16 @@ var Sim = class {
     this.playerCount = opts.players === 2 ? 2 : 1;
     this.mode = opts.mode ?? (this.playerCount === 2 ? "coop" : "solo");
     this.endless = this.mode === "endless";
+    this.duel = this.mode === "duel";
     if (this.endless) this.duration = opts.duration ?? ENDLESS_CAP;
+    if (this.duel) this.duration = opts.duration ?? DUEL.DURATION;
     this.spawnR = this.playerCount === 2 ? Math.min(Math.hypot(this.w, this.h) / 2 + COOP.SPAWN_MARGIN, 900) : Math.min(Math.hypot(this.w, this.h) / 2 + 70, ENDLESS_SPAWN_R);
     this.maxEnemies = this.playerCount === 2 ? COOP.MAX_ENEMIES : MAX_ENEMIES;
     this.spawnMul = this.playerCount === 2 ? COOP.SPAWN_MUL : 1;
+    if (this.duel) {
+      this.maxEnemies = DUEL.MAX_ENEMIES;
+      this.spawnMul = DUEL.SPAWN_MUL;
+    }
     this.rng = new Rng(opts.seed ?? 1);
     this.players = this.makePlayers(this.playerCount);
   }
@@ -1135,6 +1188,10 @@ var Sim = class {
     if (playerCount !== void 0) this.playerCount = playerCount === 2 ? 2 : 1;
     this.maxEnemies = this.playerCount === 2 ? COOP.MAX_ENEMIES : MAX_ENEMIES;
     this.spawnMul = this.playerCount === 2 ? COOP.SPAWN_MUL : 1;
+    if (this.duel) {
+      this.maxEnemies = DUEL.MAX_ENEMIES;
+      this.spawnMul = DUEL.SPAWN_MUL;
+    }
     this.rng = new Rng(seed);
     this.phase = "playing";
     this.t = 0;
@@ -1169,6 +1226,17 @@ var Sim = class {
     this.wave = 0;
     this.nextId = 1;
     this.nextEntityId = 1;
+    if (this.duel) {
+      this.score = [0, 0];
+      this.duelWinner = -1;
+      this.duelDamage = [0, 0];
+      this.round = 1;
+      this.roundPhase = "fight";
+      this.breakT = 0;
+      this.roundTime = 0;
+      this.scriptIdx = SCRIPT.length;
+      this.beginRound();
+    }
   }
   setMove(x, y, slot = 0) {
     const p = this.players[slot];
@@ -1247,6 +1315,16 @@ var Sim = class {
   }
   step(dt) {
     if (this.phase !== "playing") return;
+    this.tick++;
+    if (this.duel) {
+      this.roundTime += dt;
+      if (this.roundPhase === "break") {
+        this.clearField();
+        this.breakT -= dt;
+        if (this.breakT <= 0) this.beginRound();
+        return;
+      }
+    }
     this.t = Math.min(this.t + dt, this.duration);
     this.updatePlayers(dt);
     updateWeapons(this, dt);
@@ -1257,8 +1335,17 @@ var Sim = class {
     this.updateEBullets(dt);
     this.updateGems(dt);
     if (this.enemies.some((e) => e.hp <= 0)) this.enemies = this.enemies.filter((e) => e.hp > 0);
+    if (this.duel && this.roundPhase === "fight") {
+      const a = this.players[0].hp <= 0;
+      const b = this.players[1].hp <= 0;
+      if (a || b) this.finishRound(a && b ? -1 : a ? 1 : 0);
+    }
+    if (this.duel && this.roundPhase === "break") this.clearField();
     if (this.phase === "playing" && this.playerCount === 2 && !this.hasActivePlayer()) this.finish(false);
-    if (this.phase === "playing" && this.t >= this.duration) this.finish(!this.endless);
+    if (this.phase === "playing" && this.t >= this.duration) {
+      if (this.duel) this.finishRound(this.duelTimeWinner());
+      else this.finish(!this.endless);
+    }
   }
   choose(index, slot = 0) {
     if (this.phase !== "levelup") return false;
@@ -1286,6 +1373,22 @@ var Sim = class {
     this.rerollsBy[slot]--;
     this.choicesBy[slot] = rollUpgrades(this, slot);
     this.events.push({ type: "reroll", left: this.rerollsBy[slot], slot });
+    return true;
+  }
+  // 兜底：替某位玩家自动选掉一次升级（断线托管 / 超时 / 脚本用），保证不会卡在选卡阶段
+  autoPick(slot = 0) {
+    if (this.phase !== "levelup" || (this.pendingBy[slot] ?? 0) <= 0) return false;
+    if (!this.choicesBy[slot] || this.choicesBy[slot].length === 0) this.choicesBy[slot] = rollUpgrades(this, slot);
+    const n = this.choicesBy[slot].length;
+    for (let i = 0; i < n; i++) {
+      if (this.choose(i, slot)) return true;
+    }
+    this.pendingBy[slot]--;
+    this.choicesBy[slot] = [];
+    if (!this.anyPending()) {
+      this.choicesBy = this.choicesBy.map(() => []);
+      this.phase = "playing";
+    }
     return true;
   }
   // 激励广告复活：每局一次，回到 playing、回 50% 血、清弹幕并震开周围敌人
@@ -1334,11 +1437,13 @@ var Sim = class {
   rerollsFor(slot) {
     return this.rerollsBy[slot] || 0;
   }
-  nearestEnemy(x, y, maxDist, skip) {
+  // slot：索敌方。决斗里会跳过自己的幻影对手（它就在自己脚下），但会把对手的幻影当目标
+  nearestEnemy(x, y, maxDist, skip, slot = -1) {
     let best = null;
     let bestD = maxDist * maxDist;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
+      if (e.ghost !== void 0 && e.ghost === slot) continue;
       if (skip && skip.indexOf(e.id) >= 0) continue;
       const dx = e.x - x;
       const dy = e.y - y;
@@ -1377,6 +1482,11 @@ var Sim = class {
     const p = this.players[owner] || this.player;
     const crit = this.rng.next() < p.crit;
     const dmg = Math.max(1, Math.round(base * p.dmgMul * (crit ? p.critMul : 1)));
+    if (e.ghost !== void 0) {
+      this.duelHit(e.ghost, owner, dmg, src, crit);
+      e.hp = this.players[e.ghost].hp;
+      return;
+    }
     p.damageDealt += Math.min(Math.max(0, e.hp), dmg);
     e.hp -= dmg;
     e.flash = 0.09;
@@ -1396,9 +1506,10 @@ var Sim = class {
     });
     if (e.hp <= 0) this.kill(e, owner);
   }
-  hurt(amount, slot = 0) {
+  hurt(amount, slot = 0, from = -1) {
     const p = this.players[slot];
-    if (!p || this.phase !== "playing" || p.invuln > 0 || p.downed || p.eliminated) return;
+    if (!p || this.phase !== "playing" || p.invuln > 0 || p.downed || p.eliminated || p.hp <= 0) return;
+    if (this.duel && this.roundPhase !== "fight") return;
     const phaseLv = p.passives.phase ?? 0;
     if (phaseLv > 0 && p.shieldTimer <= 0) {
       p.shieldTimer = SHIELD_CD[phaseLv];
@@ -1408,10 +1519,11 @@ var Sim = class {
     }
     const dmg = Math.max(1, Math.round(amount * p.dmgTakenMul - p.armor));
     p.hp -= dmg;
-    p.invuln = 0.55;
-    this.events.push({ type: "hurt", amount: dmg, slot });
+    p.invuln = this.duel ? DUEL.HIT_INVULN : 0.55;
+    this.events.push({ type: "hurt", amount: dmg, slot, from });
     if (p.hp <= 0) {
       p.hp = 0;
+      if (this.duel) return;
       if (this.playerCount === 1) {
         this.phase = "over";
         this.victory = false;
@@ -1465,6 +1577,10 @@ var Sim = class {
     return { x: active[i].x, y: active[i].y };
   }
   spawnAt(kind, angle, distMul = 1) {
+    if (this.duel) {
+      const pt = this.duelEdgePoint();
+      return this.spawnEnemy(kind, pt.x, pt.y);
+    }
     const r = this.spawnR * distMul + this.rng.range(-24, 24);
     const a = this.spawnAnchor();
     return this.spawnEnemy(kind, a.x + Math.cos(angle) * r, a.y + Math.sin(angle) * r);
@@ -1473,6 +1589,10 @@ var Sim = class {
     for (let i = 0; i < n; i++) this.spawnAt(kind, angle + this.rng.range(-spread, spread), distMul);
   }
   spawnRing(kind, n, distMul) {
+    if (this.duel) {
+      for (let i = 0; i < n; i++) this.spawnAt(kind, 0);
+      return;
+    }
     const a0 = this.rng.range(0, Math.PI * 2);
     const r = this.spawnR * distMul;
     const c = this.spawnAnchor();
@@ -1485,6 +1605,29 @@ var Sim = class {
   }
   addXp(v, slot = 0) {
     const collector = this.players[slot] || this.player;
+    if (this.duel) {
+      if (this.roundPhase !== "fight" || collector.hp <= 0) return;
+      collector.xp += v * collector.xpMul;
+      let up = 0;
+      while (collector.xp >= collector.xpNext) {
+        collector.xp -= collector.xpNext;
+        collector.level++;
+        collector.xpNext = xpForLevel(collector.level);
+        up++;
+      }
+      if (up > 0) {
+        collector.hp = Math.min(collector.maxHp, collector.hp + DUEL.LEVEL_HEAL * up);
+        this.pendingBy[slot] += up;
+      }
+      if (this.anyPending()) {
+        if (this.phase === "playing") this.phase = "levelup";
+        for (let i = 0; i < this.players.length; i++) {
+          if (this.pendingBy[i] > 0 && this.choicesBy[i].length === 0) this.choicesBy[i] = rollUpgrades(this, i);
+        }
+        this.events.push({ type: "levelup", level: collector.level, slot });
+      }
+      return;
+    }
     const lead = this.players[0];
     lead.xp += v * collector.xpMul;
     let gained = 0;
@@ -1516,6 +1659,148 @@ var Sim = class {
     this.victory = victory;
     this.choicesBy = this.choicesBy.map(() => []);
     this.events.push(victory ? { type: "win" } : { type: "die" });
+  }
+  // ===== 1v1 决斗 =====
+  // 开一个新回合：清场、双方回到出生点、装备重置、发随机开局补给、重建幻影对手
+  beginRound() {
+    this.t = 0;
+    this.roundPhase = "fight";
+    this.breakT = 0;
+    this.enemies = [];
+    this.bullets = [];
+    this.missiles = [];
+    this.ebullets = [];
+    this.gems = [];
+    this.pods = [];
+    this.hazards = [];
+    this.spawnAcc = 0;
+    this.eventQueue = this.planEvents();
+    this.choicesBy = this.players.map(() => []);
+    this.pendingBy = this.players.map(() => 0);
+    const gift = this.rollOpening();
+    let giftName = "";
+    for (const p of this.players) {
+      const slot = p.slot;
+      Object.assign(p, freshPlayer(slot));
+      p.maxHp = Math.round(p.maxHp * DUEL.HP_MUL);
+      p.hp = p.maxHp;
+      p.x = slot === 0 ? -DUEL.SPAWN_X : DUEL.SPAWN_X;
+      p.y = 0;
+      p.invuln = DUEL.START_INVULN;
+      p.aim = slot === 0 ? 0 : Math.PI;
+      p.weapons.pulse = { lv: 1, t: 0.2 };
+      giftName = this.giveOpening(p, gift);
+    }
+    this.spawnGhosts();
+    this.alert(`\u7B2C ${this.round} \u56DE\u5408 \xB7 \u672C\u56DE\u5408\u8865\u7ED9\uFF1A${giftName}`);
+  }
+  // 随机一把非初始武器或一个被动
+  rollOpening() {
+    const total = DUEL_OPENING_WEAPONS.length + DUEL_OPENING_PASSIVES.length;
+    const i = this.rng.int(total);
+    return i < DUEL_OPENING_WEAPONS.length ? DUEL_OPENING_WEAPONS[i] : DUEL_OPENING_PASSIVES[i - DUEL_OPENING_WEAPONS.length];
+  }
+  // 开局补给：发一把非初始武器 Lv1 或一个被动 Lv1
+  giveOpening(p, id) {
+    if (DUEL_OPENING_WEAPONS.indexOf(id) >= 0) {
+      p.weapons[id] = { lv: 1, t: 0.3 };
+      return WEAPONS[id].name;
+    }
+    p.passives[id] = 1;
+    applyPassive(p, id);
+    return PASSIVES[id].name;
+  }
+  spawnGhosts() {
+    for (const p of this.players) {
+      this.enemies.push({
+        id: this.nextId++,
+        kind: "duelist",
+        x: p.x,
+        y: p.y,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        r: p.r + 4,
+        speed: 0,
+        dmg: 0,
+        score: 0,
+        kx: 0,
+        ky: 0,
+        flash: 0,
+        atkCd: 0,
+        bladeT: 0,
+        shootCd: 99,
+        ang: p.aim,
+        wob: 0,
+        state: 0,
+        timer: 0,
+        ghost: p.slot
+      });
+    }
+  }
+  // 玩家武器命中幻影对手：伤害结算到对方身上，并计入造成伤害统计
+  duelHit(slot, owner, dmg, src, crit) {
+    const tp = this.players[slot];
+    const op = this.players[owner];
+    if (!tp || !op || tp.eliminated || tp.hp <= 0 || this.roundPhase !== "fight") return;
+    this.events.push({ type: "hit", x: tp.x + this.rng.range(-6, 6), y: tp.y - 12, amount: dmg, crit, src, slot: owner });
+    const before = tp.hp;
+    this.hurt(dmg, slot, owner);
+    const dealt = Math.max(0, before - tp.hp);
+    if (dealt > 0) {
+      op.damageDealt += dealt;
+      this.duelDamage[owner] += dealt;
+    }
+  }
+  // 回合时间到：血量百分比高者胜，完全相同判平局
+  duelTimeWinner() {
+    const a = this.players[0];
+    const b = this.players[1];
+    const ra = a.hp / a.maxHp;
+    const rb = b.hp / b.maxHp;
+    if (Math.abs(ra - rb) < 1e-6) return -1;
+    return ra > rb ? 0 : 1;
+  }
+  finishRound(winner) {
+    if (!this.duel || this.roundPhase !== "fight") return;
+    this.roundPhase = "break";
+    this.breakT = DUEL.BREAK;
+    this.choicesBy = this.players.map(() => []);
+    this.pendingBy = this.players.map(() => 0);
+    if (this.phase === "levelup") this.phase = "playing";
+    if (winner >= 0) this.score[winner]++;
+    this.events.push({ type: "roundEnd", winner, score0: this.score[0], score1: this.score[1] });
+    if (winner >= 0 && this.score[winner] >= DUEL.WINS) {
+      this.duelWinner = winner;
+      this.phase = "over";
+      this.victory = winner === 0;
+      this.events.push({ type: "win" });
+      return;
+    }
+    if (winner >= 0) this.round++;
+  }
+  // 清掉场上的野怪、弹幕、宝石与事件物
+  clearField() {
+    this.enemies = [];
+    this.bullets = [];
+    this.missiles = [];
+    this.ebullets = [];
+    this.gems = [];
+    this.pods = [];
+    this.hazards = [];
+  }
+  // 场地边缘随机一点（决斗野怪出生点）
+  duelEdgePoint() {
+    const m = DUEL.EDGE_MARGIN;
+    const hw = Math.max(20, this.w / 2 - m);
+    const hh = Math.max(20, this.h / 2 - m);
+    let r = this.rng.next() * 4 * (hw + hh);
+    if (r < 2 * hw) return { x: -hw + r, y: -hh };
+    r -= 2 * hw;
+    if (r < 2 * hh) return { x: hw, y: -hh + r };
+    r -= 2 * hh;
+    if (r < 2 * hw) return { x: hw - r, y: hh };
+    r -= 2 * hw;
+    return { x: -hw, y: hh - r };
   }
   dropGem(x, y, kind, value) {
     const a = this.rng.range(0, Math.PI * 2);
@@ -1650,6 +1935,18 @@ var Sim = class {
       p.x = Math.max(-bx, Math.min(bx, p.x));
       p.y = Math.max(-by, Math.min(by, p.y));
       p.aimT = Math.max(0, p.aimT - dt);
+    }
+    if (this.duel) {
+      for (const e of this.enemies) {
+        if (e.ghost === void 0) continue;
+        const q = this.players[e.ghost];
+        if (!q) continue;
+        e.x = q.x;
+        e.y = q.y;
+        e.hp = q.hp;
+        e.maxHp = q.maxHp;
+        e.ang = q.aim;
+      }
     }
   }
   updateDowned(p, dt) {
@@ -1809,7 +2106,8 @@ var Sim = class {
       this.scriptIdx++;
     }
     if (this.endless) this.updateEndlessWaves();
-    if (this.enemies.length < this.maxEnemies) this.spawnAcc += spawnRate(this.t) * this.spawnMul * dt;
+    const duelRamp = this.duel ? 1 + DUEL.SPAWN_RAMP * (this.round - 1) : 1;
+    if (this.enemies.length < this.maxEnemies) this.spawnAcc += spawnRate(this.t) * this.spawnMul * duelRamp * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       if (this.enemies.length >= this.maxEnemies) continue;
@@ -1860,6 +2158,7 @@ var Sim = class {
     const es = this.enemies;
     for (const e of es) {
       if (e.hp <= 0) continue;
+      if (e.ghost !== void 0) continue;
       e.flash = Math.max(0, e.flash - dt);
       e.atkCd = Math.max(0, e.atkCd - dt);
       e.bladeT = Math.max(0, e.bladeT - dt);
@@ -2058,9 +2357,11 @@ var Sim = class {
     for (let i = 0; i < es.length; i++) {
       const a = es[i];
       if (a.hp <= 0) continue;
+      if (a.ghost !== void 0) continue;
       for (let j = i + 1; j < es.length; j++) {
         const b = es[j];
         if (b.hp <= 0) continue;
+        if (b.ghost !== void 0) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const min = a.r + b.r - 2;
@@ -2089,9 +2390,17 @@ var Sim = class {
     }
   }
   updateBullets(dt) {
+    const n = this.players.length;
+    const flip = this.tick & 1;
+    for (let k = 0; k < n; k++) {
+      this.updateBulletsOf(flip ? n - 1 - k : k, dt);
+    }
+  }
+  updateBulletsOf(owner, dt) {
     const es = this.enemies;
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (b.owner !== owner) continue;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
@@ -2354,6 +2663,23 @@ function computeSteer(sim, slot = 0) {
       fy += vx * side * w;
     }
   }
+  if (sim.duel) {
+    for (const b of sim.bullets) {
+      const rx = p.x - b.x;
+      const ry = p.y - b.y;
+      const sp = Math.hypot(b.vx, b.vy) || 1;
+      const vx = b.vx / sp;
+      const vy = b.vy / sp;
+      const along = rx * vx + ry * vy;
+      const perp = rx * -vy + ry * vx;
+      if (along > -20 && along < 230 && Math.abs(perp) < 52) {
+        const w = (1 - Math.max(0, along) / 230) * 5;
+        const side = perp >= 0 ? 1 : -1;
+        fx += -vy * side * w;
+        fy += vx * side * w;
+      }
+    }
+  }
   for (let i = 0; i < sim.players.length; i++) {
     if (i === slot) continue;
     const q = sim.players[i];
@@ -2402,11 +2728,11 @@ function computeSteer(sim, slot = 0) {
 }
 
 // assets/scripts/net/protocol.ts
-var PROTOCOL_VERSION = 2;
+var PROTOCOL_VERSION = 3;
 var SERVER_TICK_RATE = 30;
 var SNAPSHOT_HZ = 15;
 var SNAPSHOT_EVERY_TICKS = SERVER_TICK_RATE / SNAPSHOT_HZ;
-var ENEMY_KINDS = ["mite", "shard", "shell", "spitter", "splitter", "elite", "charger", "bomber"];
+var ENEMY_KINDS = ["mite", "shard", "shell", "spitter", "splitter", "elite", "charger", "bomber", "duelist"];
 var GEM_KINDS = ["gem", "big", "heal"];
 function buildSnapshot(sim, tick, serverNow, aiFlags) {
   return {
@@ -2446,7 +2772,7 @@ function buildSnapshot(sim, tick, serverNow, aiFlags) {
         passives
       };
     }),
-    enemies: sim.enemies.filter((e) => e.hp > 0).map((e) => ({
+    enemies: sim.enemies.filter((e) => e.hp > 0 && e.ghost === void 0).map((e) => ({
       id: e.id,
       kind: e.kind,
       x: e.x,
@@ -2463,7 +2789,15 @@ function buildSnapshot(sim, tick, serverNow, aiFlags) {
     ebullets: sim.ebullets.map((b) => ({ id: b.id, x: b.x, y: b.y, r: b.r })),
     gems: sim.gems.map((g) => ({ id: g.id, kind: g.kind, x: g.x, y: g.y })),
     pods: sim.pods.map((p) => ({ id: p.id, x: p.x, y: p.y, progress: p.progress, life: p.life })),
-    hazards: sim.hazards.map((h) => ({ id: h.id, x: h.x, y: h.y, r: h.r, life: h.life, maxLife: h.maxLife }))
+    hazards: sim.hazards.map((h) => ({ id: h.id, x: h.x, y: h.y, r: h.r, life: h.life, maxLife: h.maxLife })),
+    duel: {
+      round: sim.round,
+      score0: sim.score[0],
+      score1: sim.score[1],
+      phase: sim.roundPhase === "break" ? 1 : 0,
+      breakT: sim.breakT,
+      winner: sim.duelWinner
+    }
   };
 }
 var Writer = class {
@@ -2606,6 +2940,12 @@ function encodeSnapshot(s) {
     w.f32(h.life);
     w.f32(h.maxLife);
   }
+  w.u16(s.duel.round);
+  w.u8(s.duel.score0);
+  w.u8(s.duel.score1);
+  w.u8(s.duel.phase);
+  w.f32(s.duel.breakT);
+  w.u8(s.duel.winner + 1);
   return w.finish();
 }
 
@@ -2632,6 +2972,7 @@ var Room = class {
     this.code = opts.code;
     this.isPublic = opts.isPublic;
     this.endless = !!opts.endless;
+    this.duel = !!opts.duel;
     this.store = opts.store;
     this.e2e = !!opts.e2e;
     this.onDestroyCb = opts.onDestroy;
@@ -2639,11 +2980,11 @@ var Room = class {
     this.createdAt = this.nowFn();
     this.seed = (Date.now() ^ Math.floor(Math.random() * 2147483647)) >>> 0;
     this.sim = new Sim({
-      width: COOP.ARENA_W,
-      height: COOP.ARENA_H,
+      width: this.duel ? DUEL.W : COOP.ARENA_W,
+      height: this.duel ? DUEL.H : COOP.ARENA_H,
       players: 2,
       seed: this.seed,
-      mode: this.endless ? "endless" : "coop"
+      mode: this.duel ? "duel" : this.endless ? "endless" : "coop"
     });
     this.slots = [this.emptySlot(0), this.emptySlot(1)];
     this.janitor = setInterval(() => this.checkExpirations(), 2e3);
@@ -2704,6 +3045,7 @@ var Room = class {
       phase: this.phase,
       isPublic: this.isPublic,
       endless: this.endless,
+      duel: this.duel,
       you: slot,
       players: [this.slotInfo(this.slots[0]), this.slotInfo(this.slots[1])]
     };
@@ -2788,10 +3130,11 @@ var Room = class {
       seed: this.seed,
       matchId: this.code + "-" + this.matchSeq,
       tickRate: SERVER_TICK_RATE,
-      arenaW: COOP.ARENA_W,
-      arenaH: COOP.ARENA_H,
+      arenaW: this.duel ? DUEL.W : COOP.ARENA_W,
+      arenaH: this.duel ? DUEL.H : COOP.ARENA_H,
       names: [this.slots[0].name || "\u73A9\u5BB61", this.slots[1].name || "\u73A9\u5BB62"],
-      serverNow: this.nowFn()
+      serverNow: this.nowFn(),
+      duel: this.duel
     });
     if (this.sim.phase === "levelup") this.sendChoicesTo(peer);
     else if (this.phase === "over" && this.lastOverPayload) peer.sendJson(this.lastOverPayload);
@@ -2977,11 +3320,11 @@ var Room = class {
     }
     this.seed = (Date.now() ^ Math.floor(Math.random() * 2147483647)) >>> 0;
     this.sim = new Sim({
-      width: COOP.ARENA_W,
-      height: COOP.ARENA_H,
+      width: this.duel ? DUEL.W : COOP.ARENA_W,
+      height: this.duel ? DUEL.H : COOP.ARENA_H,
       players: 2,
       seed: this.seed,
-      mode: this.endless ? "endless" : "coop"
+      mode: this.duel ? "duel" : this.endless ? "endless" : "coop"
     });
     this.sim.start(this.seed, 2);
     this.phase = "playing";
@@ -3001,11 +3344,12 @@ var Room = class {
           seed: this.seed,
           matchId: this.code + "-" + this.matchSeq,
           tickRate: SERVER_TICK_RATE,
-          arenaW: COOP.ARENA_W,
-          arenaH: COOP.ARENA_H,
+          arenaW: this.duel ? DUEL.W : COOP.ARENA_W,
+          arenaH: this.duel ? DUEL.H : COOP.ARENA_H,
           names: [this.slots[0].name || "\u7535\u8111\u642D\u6863", this.slots[1].name || "\u7535\u8111\u642D\u6863"],
           serverNow: this.nowFn(),
-          endless: this.endless
+          endless: this.endless,
+          duel: this.duel
         });
         this.sendSnapshotTo(s.peer);
       }
@@ -3058,8 +3402,10 @@ var Room = class {
         if (this.sim.pendingFor(s.slot) <= 0) continue;
         const needAuto = s.aiDriving || s.bot || !s.peer || this.nowFn() - this.levelupSince > CHOICE_TIMEOUT_MS;
         if (!needAuto) continue;
-        const idx = pickAutopilotChoice(this.sim.choicesFor(s.slot));
-        if (this.sim.choose(idx, s.slot)) autoPicked = true;
+        const opts = this.sim.choicesFor(s.slot);
+        const want = pickAutopilotChoice(opts);
+        if (want < opts.length && this.sim.choose(want, s.slot)) autoPicked = true;
+        else if (this.sim.autoPick(s.slot)) autoPicked = true;
       }
       if (autoPicked) this.afterChoiceChange();
     } else if (this.inLevelup) {
@@ -3132,7 +3478,7 @@ var Room = class {
     const inLevelup = this.sim.phase === "levelup";
     peer.sendJson({
       t: "choices",
-      level: this.sim.players[0].level,
+      level: this.sim.players[slot].level,
       choices: inLevelup && pending > 0 ? this.sim.choicesFor(slot) : [],
       pending: inLevelup ? pending : 0,
       rerolls: this.sim.rerollsFor(slot),
@@ -3153,13 +3499,14 @@ var Room = class {
         kills: p.kills,
         damage: Math.round(p.damageDealt),
         hp: Math.max(0, Math.round(p.hp)),
-        victory: summary.victory
+        level: p.level,
+        victory: this.duel ? this.sim.duelWinner === s.slot : summary.victory
       };
     });
     const humanNames = this.slots.filter((s) => !s.bot).map((s) => s.name).filter(Boolean);
     const teamName = humanNames.length >= 2 ? humanNames.join(" & ") : humanNames[0] || "\u5408\u4F5C\u53CC\u4EBA";
     let rank = 0;
-    if (summary.time >= 3 && !this.endless) {
+    if (summary.time >= 3 && !this.endless && !this.duel) {
       rank = this.store.add({
         name: teamName,
         score: summary.score,
@@ -3185,7 +3532,7 @@ var Room = class {
       summary,
       players,
       rank,
-      mode: summary.mode === "endless" ? "endless" : "coop"
+      mode: this.duel ? "duel" : summary.mode === "endless" ? "endless" : "coop"
     };
     this.lastOverPayload = payload;
     for (const s of this.slots) {
@@ -3282,13 +3629,14 @@ var RoomManager = class {
     }
     return null;
   }
-  makeRoom(isPublic, endless = false) {
+  makeRoom(isPublic, endless = false, duel = false) {
     const code = this.allocCode();
     if (!code) return null;
     const room = new Room({
       code,
       isPublic,
       endless,
+      duel,
       store: this.store,
       e2e: this.e2e,
       onDestroy: (r) => {
@@ -3333,7 +3681,7 @@ var RoomManager = class {
         this.ensureWelcome(peer);
         if (msg.name) peer.name = sanitizeName(msg.name, peer.name);
         if (peer.room) peer.room.leave(peer, true);
-        const room = this.makeRoom(false, msg.endless === true);
+        const room = this.makeRoom(false, msg.endless === true, msg.duel === true);
         if (!room) {
           peer.sendJson({ t: "error", code: "SERVER_BUSY", message: "\u623F\u95F4\u6570\u91CF\u5DF2\u8FBE\u4E0A\u9650\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" });
           return;
@@ -3361,14 +3709,15 @@ var RoomManager = class {
         this.ensureWelcome(peer);
         if (msg.name) peer.name = sanitizeName(msg.name, peer.name);
         if (peer.room) peer.room.leave(peer, true);
+        const wantDuel = msg.duel === true;
         let room;
         for (const r of this.rooms.values()) {
-          if (r.isPublic && !r.endless && r.phase === "lobby" && r.hasOpenLobbySlot()) {
+          if (r.isPublic && !r.endless && r.duel === wantDuel && r.phase === "lobby" && r.hasOpenLobbySlot()) {
             room = r;
             break;
           }
         }
-        if (!room) room = this.makeRoom(true) || void 0;
+        if (!room) room = this.makeRoom(true, false, wantDuel) || void 0;
         if (!room) {
           peer.sendJson({ t: "error", code: "SERVER_BUSY", message: "\u670D\u52A1\u5668\u7E41\u5FD9\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" });
           return;

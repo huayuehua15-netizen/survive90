@@ -117,6 +117,7 @@ export class WorldView {
   private ringFx: RingFx[] = [];
   private fx: SpritePool;
   private sparks: SparkFx[] = [];
+  private duelG: Graphics;
   private zapLayer: Node;
   private zapFree: Node[] = [];
   private zaps: ZapFx[] = [];
@@ -156,6 +157,8 @@ export class WorldView {
     this.zapLayer = this.layer('zaps');
     this.fx = new SpritePool(this.layer('fx'));
     this.rings = new SpritePool(this.layer('rings'));
+    // 决斗：双方头顶血条（画在最上层）
+    this.duelG = uiNode('duelBars', this.cam).addComponent(Graphics);
 
     // 队友出屏指示：画在屏幕空间（不进镜头），队友跑出视野时在边缘指路
     this.mateMark = uiNode('mateMark', this.root);
@@ -242,6 +245,16 @@ export class WorldView {
         this.shakeT = 0.26;
         this.shakeAmp = 10;
         break;
+      case 'roundEnd': {
+        const pos = this.posBySlot[ev.winner >= 0 ? ev.winner : 0] || this.posBySlot[0];
+        const col = ev.winner < 0 ? '#ffffff' : ev.winner === 0 ? '#4fd8ff' : '#ffd166';
+        this.ring(pos.x, pos.y, 40, 260, 0.6, col);
+        this.ring(pos.x, pos.y, 30, 170, 0.5, '#ffffff');
+        this.burst(pos.x, pos.y, '#ffffff', 18, 320, 30);
+        this.shakeT = 0.3;
+        this.shakeAmp = 12;
+        break;
+      }
       case 'block':
         this.ring(ev.x, ev.y, 34, 64, 0.28, '#b388ff');
         this.burst(ev.x, ev.y, '#c9a6ff', 5, 150, 22);
@@ -425,6 +438,7 @@ export class WorldView {
       this.shadows.begin();
       for (const e of sim.enemies) {
         if (e.hp <= 0) continue;
+        if (e.ghost !== undefined) continue;
         if (!this.inView(e.x, e.y, 140)) continue;
         const def = ENEMIES[e.kind];
         const node = this.shadows.next(f.shadow, def.size, def.size * 0.44, e.x, e.y - def.size * 0.3);
@@ -478,6 +492,7 @@ export class WorldView {
     this.enemies.begin();
     for (const e of sim.enemies) {
       if (e.hp <= 0) continue;
+      if (e.ghost !== undefined) continue;
       if (!this.inView(e.x, e.y, 140)) continue;
       const def = ENEMIES[e.kind];
       let rot = 0;
@@ -537,7 +552,7 @@ export class WorldView {
           pv.tag.string = pl.ai ? '我(AI)' : '我';
           pv.tag.color = hexColor(COLOR.accent);
         } else {
-          const raw = names[slot] || '队友';
+          const raw = names[slot] || (sim.duel ? '对手' : '队友');
           pv.tag.string = pl.ai ? `${raw}(AI)` : raw;
           pv.tag.color = hexColor(COLOR.gold);
         }
@@ -641,6 +656,7 @@ export class WorldView {
       node.getComponent(UIOpacity)!.opacity = Math.round(255 * (1 - k) * (1 - k));
     }
     this.rings.end();
+    this.drawDuelBars(sim, localSlot);
 
     for (let i = this.zaps.length - 1; i >= 0; i--) {
       const z = this.zaps[i];
@@ -660,6 +676,30 @@ export class WorldView {
       this.root.setPosition((Math.random() * 2 - 1) * this.shakeAmp * k, (Math.random() * 2 - 1) * this.shakeAmp * k, 0);
     } else if (this.root.position.x !== 0 || this.root.position.y !== 0) {
       this.root.setPosition(0, 0, 0);
+    }
+  }
+
+  // 决斗：双方头顶血条（自己青色、对手红色）
+  private drawDuelBars(sim: Sim, localSlot: number): void {
+    const g = this.duelG;
+    g.clear();
+    if (!sim.duel || sim.playerCount < 2) return;
+    for (let i = 0; i < sim.players.length; i++) {
+      const p = sim.players[i];
+      if (!p || p.eliminated) continue;
+      const frac = Math.max(0, Math.min(1, p.hp / p.maxHp));
+      const w = 64;
+      const h = 8;
+      const x = p.x - w / 2;
+      const y = p.y + 30;
+      g.fillColor = hexColor('#0a1430', 0.88);
+      g.roundRect(x - 2, y - 2, w + 4, h + 4, 5);
+      g.fill();
+      if (frac > 0) {
+        g.fillColor = hexColor(i === localSlot ? '#4fd8ff' : '#ff5d73', 0.96);
+        g.roundRect(x, y, Math.max(3, w * frac), h, 4);
+        g.fill();
+      }
     }
   }
 
@@ -780,6 +820,7 @@ export class WorldView {
     // 敌人预警：冲锋线 / 引爆圈 / 母体狂暴环
     for (const e of sim.enemies) {
       if (e.hp <= 0) continue;
+      if (e.ghost !== undefined) continue;
       if (e.kind === 'charger' && e.state === 1) {
         if (!this.inView(e.x, e.y, 380)) continue;
         const k = 1 - e.timer / CHARGER.WINDUP;

@@ -1,5 +1,5 @@
 import { _decorator, Component, EventKeyboard, EventTouch, Game, Graphics, Input, KeyCode, Label, LabelOutline, Node, ResolutionPolicy, Sprite, UITransform, director, game, input, profiler, view } from 'cc';
-import { COOP, FUSED_WEAPONS, MAX_SLOTS, PASSIVES, PASSIVE_ORDER, PLAYER_BASE, SOLO_MAP, WEAPONS, WEAPON_ORDER, Sim, ownedSlots, rollUpgrades } from '../core/index';
+import { COOP, DUEL, FUSED_WEAPONS, MAX_SLOTS, PASSIVES, PASSIVE_ORDER, PLAYER_BASE, SOLO_MAP, WEAPONS, WEAPON_ORDER, Sim, computeSteer, ownedSlots, pickAutopilotChoice, rollUpgrades } from '../core/index';
 import type { EnemyKind, PlayerState, RunSummary, SimEvent } from '../core/index';
 import { loadSprites } from './frames';
 import type { Frames } from './frames';
@@ -42,6 +42,9 @@ export class GameRoot extends Component {
   private state: State = 'boot';
   private endless = false;
   private coopEndless = false;
+  // 1v1 决斗：大厅/房间是否处于决斗入口；当前对局是否是决斗
+  private duelHub = false;
+  private duelMode = false;
   private bgNode: Node | null = null;
   private visW = 720;
   private visH = 1280;
@@ -237,6 +240,8 @@ export class GameRoot extends Component {
     this.panels = new Panels(this.node, this.visW, this.visH, frames, {
       onStart: () => this.onPrimaryAction(),
       onStartEndless: () => this.startSolo(true),
+      onStartDuel: () => this.openCoopHub(true),
+      onStartDuelSolo: () => this.startDuelSolo(),
       onStartCoop: () => this.openCoopHub(),
       onRank: () => this.openRank('all', 'menu'),
       onToggleMute: () => this.toggleMute(),
@@ -248,6 +253,7 @@ export class GameRoot extends Component {
     });
     this.onlinePanels = new OnlinePanels(this.node, this.visW, this.visH, {
       onCreateRoom: (endless: boolean) => this.onCreateRoom(endless),
+      onStartDuelSolo: () => this.startDuelSolo(),
       onOpenJoin: () => { this.joinDigits = ''; this.openJoin(); },
       onQuickMatch: () => this.onQuickMatch(),
       onInvite: () => this.onInvite(),
@@ -387,10 +393,11 @@ export class GameRoot extends Component {
   }
 
   // ===== 联机面板入口 =====
-  private openCoopHub(): void {
+  private openCoopHub(duel = false): void {
     sound.unlock();
     this.releaseJoy();
     this.state = 'room';
+    this.duelHub = duel;
     this.room = this.net.room;
     if (this.world) this.world.root.active = false;
     if (this.hud) this.hud.root.active = false;
@@ -432,7 +439,7 @@ export class GameRoot extends Component {
   private refreshOnlinePanels(): void {
     if (this.state === 'room') {
       const me = this.room?.players[this.net.you];
-      this.onlinePanels?.showRoom(this.room, this.connText(), !!me?.ready);
+      this.onlinePanels?.showRoom(this.room, this.connText(), !!me?.ready, this.duelHub);
     } else if (this.state === 'join') {
       this.onlinePanels?.showJoin(this.joinDigits);
     }
@@ -442,14 +449,14 @@ export class GameRoot extends Component {
     sound.unlock();
     this.room = null;
     this.coopEndless = endless;
-    this.net.requestAction({ t: 'create', name: this.nickname, endless });
+    this.net.requestAction({ t: 'create', name: this.nickname, endless: this.duelHub ? false : endless, duel: this.duelHub });
     this.refreshOnlinePanels();
   }
 
   private onQuickMatch(): void {
     sound.unlock();
     this.room = null;
-    this.net.requestAction({ t: 'quick', name: this.nickname });
+    this.net.requestAction({ t: 'quick', name: this.nickname, duel: this.duelHub });
     this.refreshOnlinePanels();
   }
 
@@ -554,11 +561,12 @@ export class GameRoot extends Component {
     this.playerNames = [msg.names?.[0] || '玩家1', msg.names?.[1] || '玩家2'];
 
     this.coopEndless = !!msg.endless;
+    this.duelMode = !!msg.duel;
     this.renderSim = new Sim({
       width: msg.arenaW,
       height: msg.arenaH,
       players: 2,
-      mode: this.coopEndless ? 'endless' : 'coop',
+      mode: this.duelMode ? 'duel' : this.coopEndless ? 'endless' : 'coop',
     });
     this.renderSim.start(msg.seed, 2);
     this.predReady = false;
@@ -578,6 +586,7 @@ export class GameRoot extends Component {
       this.hud.reset();
       this.hud.root.active = true;
       this.hud.setExitVisible(true);
+      this.hud.setHint(this.duelMode ? '1v1 决斗：先赢 2 回合，把对手打空血' : '按住屏幕拖动移动，武器会自动开火');
     }
     this.lastHudNetTag = '';
     this.updateHudNetTag();
@@ -599,7 +608,7 @@ export class GameRoot extends Component {
         msg.choices,
         msg.level,
         msg.rerolls,
-        `双人同步暂停 · ${msg.mateDone ? '队友已选好' : '队友选择中…'}`,
+        (this.duelMode ? '决斗暂停 · ' : '双人同步暂停 · ') + (msg.mateDone ? (this.duelMode ? '对手已选好' : '队友已选好') : (this.duelMode ? '对手选择中…' : '队友选择中…')),
         this.pickSlotsFor(this.renderSim?.players[this.net.you]),
         MAX_SLOTS,
       );
@@ -607,7 +616,7 @@ export class GameRoot extends Component {
       this.state = 'pick';
       this.waitingChoice = true;
       this.releaseJoy();
-      this.panels?.showWaitingChoice(msg.level, msg.mateDone);
+      this.panels?.showWaitingChoice(msg.level, msg.mateDone, this.duelMode);
     } else if (this.state === 'pick') {
       this.state = 'play';
       this.panels?.hideAll();
@@ -654,14 +663,51 @@ export class GameRoot extends Component {
     const a = msg.players[0];
     const b = msg.players[1];
     const short = (s: string) => Array.from(s).slice(0, 6).join('') || '玩家';
-    const coopLine = `${short(a?.name || this.playerNames[0])} 击杀 ${a?.kills ?? 0}  ·  ${short(b?.name || this.playerNames[1])} 击杀 ${b?.kills ?? 0}`;
-    const rankText = this.coopEndless ? '无尽模式 · 仅本地记录' : msg.rank > 0 ? `双人榜 #${msg.rank}` : '本局未上榜';
-    const extra: OverExtra = { canRevive: false, rankText, coopLine, rematchText: '再来一局' };
+    let extra: OverExtra;
+    let won = sum.victory;
+    if (msg.mode === 'duel') {
+      const me = this.net.you;
+      const his = me === 0 ? 1 : 0;
+      const score = this.renderSim?.score ?? [0, 0];
+      const myScore = me === 0 ? score[0] : score[1];
+      const hisScore = me === 0 ? score[1] : score[0];
+      won = sum.victory === (me === 0);
+      const mine = msg.players[me] ?? a;
+      const other = msg.players[his] ?? b;
+      extra = {
+        canRevive: false,
+        rankText: '1v1 决斗 · 不计入排行榜',
+        coopLine: `${short(mine?.name || this.playerNames[me])} 击杀 ${mine?.kills ?? 0}  ·  ${short(other?.name || this.playerNames[his])} 击杀 ${other?.kills ?? 0}`,
+        rematchText: '再战一局',
+        title: won ? '你赢了！' : '你输了',
+        sub: `三局两胜 · ${short(this.playerNames[me] || '你')} ${myScore} : ${hisScore} ${short(this.playerNames[his] || '对手')}`,
+        bigScore: `${myScore} : ${hisScore}`,
+        rows: this.duelRows(mine, other),
+      };
+    } else {
+      const coopLine = `${short(a?.name || this.playerNames[0])} 击杀 ${a?.kills ?? 0}  ·  ${short(b?.name || this.playerNames[1])} 击杀 ${b?.kills ?? 0}`;
+      const rankText = this.coopEndless ? '无尽模式 · 仅本地记录' : msg.rank > 0 ? `双人榜 #${msg.rank}` : '本局未上榜';
+      extra = { canRevive: false, rankText, coopLine, rematchText: '再来一局' };
+    }
     this.overCtx = { sum, best: this.coopBest, isNew, extra };
     this.panels?.showOver(sum, this.coopBest, isNew, extra);
     this.hud?.clearAlert();
     sound.setBgmWanted(false);
-    sound.play(sum.victory ? 'win' : 'lose', 1);
+    sound.play(won ? 'win' : 'lose', 1);
+  }
+
+  // 决斗结算面板的数据行（在线对局与人机练习共用）
+  private duelRows(
+    mine: { damage: number; kills: number; level: number; hp: number } | undefined,
+    other: { damage: number; kills: number; level: number; hp: number } | undefined,
+  ): [string, string][] {
+    return [
+      ['你对对手造成伤害', String(Math.round(mine?.damage ?? 0))],
+      ['对手对你造成伤害', String(Math.round(other?.damage ?? 0))],
+      ['你的击杀 / 对手击杀', `${mine?.kills ?? 0} / ${other?.kills ?? 0}`],
+      ['你的等级 / 对手等级', `${mine?.level ?? 0} / ${other?.level ?? 0}`],
+      ['剩余生命 / 对手剩余', `${Math.round(mine?.hp ?? 0)} / ${Math.round(other?.hp ?? 0)}`],
+    ];
   }
 
   private applyRematchLabelFromRoom(): void {
@@ -734,6 +780,13 @@ export class GameRoot extends Component {
         w.onEvent(ev);
         sound.play('boom', 0.8);
         break;
+      case 'roundEnd': {
+        w.onEvent(ev);
+        if (ev.winner < 0) h?.alert('平局，重赛本回合');
+        else h?.alert(ev.winner === mySlot ? '你赢下本回合！' : '对手赢下本回合');
+        sound.play(ev.winner === mySlot ? 'win' : 'lose', 0.9);
+        break;
+      }
       case 'zap':
         w.onEvent(ev);
         sound.play('zap', 0.6);
@@ -783,6 +836,7 @@ export class GameRoot extends Component {
     }
     this.mode = 'solo';
     this.endless = endless;
+    this.duelMode = false;
     this.online = false;
     this.pendingSoloSubmit = null;
     this.soloDone = false;
@@ -812,9 +866,54 @@ export class GameRoot extends Component {
     sound.setBgmWanted(true);
   }
 
+  // 1v1 决斗 · 人机练习：本地双人场，1 号位由 AI 走位 + 自动选卡
+  private startDuelSolo(): void {
+    sound.unlock();
+    this.releaseJoy();
+    this.cancelMockAd();
+    if (this.net.room) {
+      this.net.leaveRoom();
+      this.room = null;
+    }
+    this.mode = 'solo';
+    this.endless = false;
+    this.duelMode = true;
+    this.online = false;
+    this.pendingSoloSubmit = null;
+    this.soloDone = false;
+    this.overCtx = null;
+    this.rematchSent = false;
+    const seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+    this.sim = new Sim({ width: DUEL.W, height: DUEL.H, players: 2, mode: 'duel' });
+    this.sim.start(seed, 2);
+    this.state = 'play';
+    this.acc = 0;
+    if (this.world) {
+      this.world.reset();
+      this.world.root.active = true;
+    }
+    if (this.hud) {
+      this.hud.reset();
+      this.hud.root.active = true;
+      this.hud.setExitVisible(true);
+      this.hud.setNetTag('人机练习');
+    }
+    this.panels?.hideAll();
+    this.onlinePanels?.hideAll();
+    sound.setBgmWanted(true);
+  }
+
   private updateSoloPlay(d: number, dt: number): void {
     const sim = this.sim!;
-    sim.setMove(this.moveX, this.moveY);
+    sim.setMove(this.moveX, this.moveY, 0);
+    if (sim.duel) {
+      // 对手 AI：自动走位；轮到它选卡时直接按优先级选掉
+      const v = computeSteer(sim, 1);
+      sim.setMove(v.mx, v.my, 1);
+      while (sim.phase === 'levelup' && sim.pendingFor(1) > 0) {
+        if (!sim.choose(pickAutopilotChoice(sim.choicesFor(1)), 1)) sim.autoPick(1);
+      }
+    }
     this.acc += d;
     const step = 1 / 60;
     let steps = 0;
@@ -891,6 +990,34 @@ export class GameRoot extends Component {
     const sim = this.sim;
     this.consumeSoloEvents();
     const sum = sim.summary;
+    if (sim.duel) {
+      // 人机练习：不计分不上传，只展示三局两胜的对局数据
+      const s = sim.score;
+      const a = sim.players[0];
+      const b = sim.players[1];
+      const won = sim.duelWinner === 0;
+      const extra: OverExtra = {
+        canRevive: false,
+        rankText: '1v1 决斗 · 人机练习不计分',
+        rematchText: '再战一局',
+        title: won ? '你赢了！' : '你输了',
+        sub: `三局两胜 · 你 ${s[0]} : ${s[1]} AI`,
+        bigScore: `${s[0]} : ${s[1]}`,
+        rows: this.duelRows(
+          { damage: a.damageDealt, kills: a.kills, level: a.level, hp: a.hp },
+          { damage: b.damageDealt, kills: b.kills, level: b.level, hp: b.hp },
+        ),
+      };
+      this.overCtx = { sum, best: 0, isNew: false, extra };
+      this.panels?.showOver(sum, 0, false, extra);
+      this.world?.render(sim, 0, 0);
+      this.hud?.clearAlert();
+      this.hud?.update(sim, 0, 0);
+      sound.setBgmWanted(false);
+      sound.play(won ? 'win' : 'lose', 1);
+      this.pendingSoloSubmit = null;
+      return;
+    }
     const prevBest = this.best;
     const isNew = sum.score > prevBest;
     if (isNew) {
@@ -960,13 +1087,18 @@ export class GameRoot extends Component {
       sound.play('click', 0.8);
       const msg = this.pickMsg;
       this.waitingChoice = true;
-      this.panels?.showWaitingChoice(msg.level, msg.mateDone);
+      this.panels?.showWaitingChoice(msg.level, msg.mateDone, this.duelMode);
       this.net.choose(index);
       return;
     }
     const sim = this.sim;
     if (!sim || !sim.choose(index)) return;
     sound.play('click', 0.8);
+    if (sim.duel) {
+      while (sim.phase === 'levelup' && sim.pendingFor(1) > 0) {
+        if (!sim.choose(pickAutopilotChoice(sim.choicesFor(1)), 1)) sim.autoPick(1);
+      }
+    }
     if (sim.phase === 'levelup') {
       this.panels?.showPick(sim.choices, sim.player.level, sim.rerolls, this.soloPickSub(), this.pickSlotsFor(sim.player), MAX_SLOTS);
     } else {
@@ -1032,6 +1164,10 @@ export class GameRoot extends Component {
       return;
     }
     this.flushPendingSoloSubmit();
+    if (this.duelMode) {
+      this.startDuelSolo();
+      return;
+    }
     this.startSolo(this.endless);
   }
 
@@ -1503,6 +1639,49 @@ export class GameRoot extends Component {
         // 面板可能已经开着（自然升级），重新刷一次才能显示新掷出的卡
         this.toSoloPick();
         return s.choicesBy[0].some((o) => o.kind === 'deal');
+      },
+      // e2e 用：1v1 决斗人机练习
+      duelStart: () => {
+        this.startDuelSolo();
+        return true;
+      },
+      duelState: () => {
+        const s = this.online ? this.renderSim : this.sim;
+        if (!s || !s.duel) return null;
+        return {
+          round: s.round,
+          score: [s.score[0], s.score[1]],
+          roundPhase: s.roundPhase,
+          breakT: s.breakT,
+          t: s.t,
+          winner: s.duelWinner,
+          phase: s.phase,
+          hp: s.players.map((p) => Math.round(p.hp)),
+          maxHp: s.players.map((p) => p.maxHp),
+          dmg: [Math.round(s.duelDamage[0]), Math.round(s.duelDamage[1])],
+          level: s.players.map((p) => p.level),
+        };
+      },
+      // 让指定一方赢下本回合：0 = 玩家赢，1 = AI 赢
+      duelKill: (loser: number) => {
+        if (this.online || !this.sim || !this.sim.duel) return false;
+        const s = this.sim;
+        if (s.phase !== 'playing' || s.roundPhase !== 'fight') return false;
+        const w = loser === 0 ? 1 : 0;
+        s.players[loser].invuln = 0;
+        s.players[loser].hp = 1;
+        const g = s.enemies.find((e) => e.ghost === loser);
+        if (!g) return false;
+        s.hit(g, 999, 'pulse', 0, 0, 0, w);
+        return true;
+      },
+      // 截图/联调用：给某一方一段无敌时间（秒），0 表示立刻取消
+      duelInvuln: (slot: number, t: number) => {
+        if (this.online || !this.sim || !this.sim.duel) return false;
+        const p = this.sim.players[slot];
+        if (!p) return false;
+        p.invuln = t;
+        return true;
       },
     };
   }

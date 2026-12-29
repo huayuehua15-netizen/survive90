@@ -9,7 +9,7 @@ export const ENDLESS_SPAWN_R = 780;
 // 单人/无尽的地图尺寸：比 720×1280 的视口更大，镜头跟随玩家
 export const SOLO_MAP = { W: 1440, H: 2560 } as const;
 
-export type Mode = 'solo' | 'coop' | 'endless';
+export type Mode = 'solo' | 'coop' | 'endless' | 'duel';
 
 // 双人联机合作规则：统一逻辑场地、倒地流血倒计时与近身救援
 // 场地与单人大地图同尺寸，两端各自镜头跟随，队友出屏时用屏幕边缘箭头指路
@@ -32,7 +32,7 @@ export type PassiveId = 'overclock' | 'warhead' | 'thruster' | 'magnet' | 'plati
 export type BonusId = 'patch' | 'tune' | 'cool';
 export type DealId = 'overload' | 'glass' | 'berserk' | 'greed';
 export type Rarity = 'common' | 'rare' | 'epic';
-export type EnemyKind = 'mite' | 'shard' | 'shell' | 'spitter' | 'splitter' | 'charger' | 'bomber' | 'elite';
+export type EnemyKind = 'mite' | 'shard' | 'shell' | 'spitter' | 'splitter' | 'charger' | 'bomber' | 'elite' | 'duelist';
 export type GemKind = 'gem' | 'big' | 'heal';
 
 export const PLAYER_BASE = {
@@ -299,6 +299,28 @@ export const ELITE_RAGE = {
   SUMMON_N: 3,
 } as const;
 
+// ---- 1v1 决斗：单屏竞技场、三局两胜、每回合重置装备 ----
+export const DUEL = {
+  W: 720,
+  H: 1280,
+  DURATION: 45,        // 每回合秒数
+  WINS: 2,             // 先赢 2 回合
+  BREAK: 3.2,          // 回合之间休息
+  START_INVULN: 1.2,   // 开局保护
+  HIT_INVULN: 0.28,    // 受击无敌时间（比 PvE 短，否则对射打不出伤害）
+  SPAWN_X: 230,        // 出生点左右间距
+  LEVEL_HEAL: 8,       // 升级回血
+  HP_MUL: 1.0,         // 决斗血量倍率（调高 = 回合更久、更少被秒）
+  MAX_ENEMIES: 30,     // 野怪上限
+  SPAWN_MUL: 0.85,     // 野怪刷新倍率
+  SPAWN_RAMP: 0.18,    // 每回合刷怪 +18%
+  EDGE_MARGIN: 26,     // 野怪从场地边缘出生时的内缩
+} as const;
+
+// 开局随机补给池：每回合每人随机拿到其中一件（1 级），保证每回合开局不同
+export const DUEL_OPENING_WEAPONS: WeaponId[] = ['blade', 'aura', 'missile', 'bolt'];
+export const DUEL_OPENING_PASSIVES: PassiveId[] = ['warhead', 'overclock', 'thruster', 'plating', 'crit', 'phase'];
+
 // 局内随机事件：补给舱（站在旁边读条开启）与危险区（站在里面持续掉血）
 export const EVENTS = {
   POD_LIFE: 15,
@@ -362,6 +384,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   charger: { hp: 44, speed: 60, r: 20, dmg: 13, xp: 3, score: 35, sprite: 'charger', size: 64, knock: 0.7 },
   bomber: { hp: 26, speed: 88, r: 17, dmg: 14, xp: 2, score: 25, sprite: 'bomber', size: 54, knock: 1 },
   elite: { hp: 560, speed: 44, r: 40, dmg: 18, xp: 0, score: 300, sprite: 'elite', size: 118, knock: 0.12 },
+  // 1v1 决斗的「幻影对手」：不进 AI、不渲染、不进快照，只作为武器可锁定的目标
+  duelist: { hp: 100, speed: 0, r: 18, dmg: 0, xp: 0, score: 0, sprite: 'player', size: 56, knock: 0 },
 };
 
 export function hpScale(t: number): number {

@@ -617,3 +617,131 @@ test('无尽房：建房/加入/开局都带 endless，90 秒后不结算，且�
     B.terminate();
   }
 });
+
+test('1v1 决斗房：建房→加入→开局，场地为单屏 720×1280，快照带 duel 字段且不含幻影对手', async () => {
+  const A = await openClient(wsUrl);
+  const B = await openClient(wsUrl);
+  try {
+    A.send({ t: 'create', name: '甲', duel: true });
+    const wa = await A.waitType('welcome');
+    assert.ok(wa.token.length >= 16);
+    const ra = await A.waitType('room');
+    assert.equal(ra.room.duel, true);
+    assert.equal(ra.room.isPublic, false);
+    const code = ra.room.code;
+    B.send({ t: 'join', code, name: '乙' });
+    await B.waitType('welcome');
+    const rb = await B.waitType('room');
+    assert.equal(rb.room.duel, true);
+    assert.equal(rb.room.you, 1);
+    await A.waitType('room', (m) => m.room.players[1]?.name === '乙');
+
+    A.send({ t: 'ready', ready: true });
+    B.send({ t: 'ready', ready: true });
+    const sa = await A.waitType('start');
+    const sb = await B.waitType('start');
+    assert.equal(sa.duel, true);
+    assert.equal(sb.duel, true);
+    assert.equal(sa.arenaW, 720);
+    assert.equal(sa.arenaH, 1280);
+    assert.deepEqual(sa.names, ['甲', '乙']);
+    const snap = await A.waitSnap((s) => s.duel.round >= 1 && s.t > 0);
+    assert.equal(snap.players.length, 2);
+    assert.equal(snap.duel.score0, 0);
+    assert.equal(snap.duel.score1, 0);
+    assert.equal(snap.enemies.some((e) => e.kind === 'duelist'), false);
+    assert.ok(snap.players[0].x < 0 && snap.players[1].x > 0);
+    // 输入能同步到另一边
+    const x0 = snap.players[0].x;
+    A.send({ t: 'input', seq: 1, mx: 0, my: 1 });
+    const moved = await B.waitSnap((s) => s.players[0].y > 40);
+    assert.ok(Math.abs(moved.players[0].x - x0) < 40);
+  } finally {
+    A.terminate();
+    B.terminate();
+  }
+});
+
+test('1v1 决斗快速匹配：只和决斗房配对，普通玩家不会被拉进决斗房', async () => {
+  const A = await openClient(wsUrl);
+  const B = await openClient(wsUrl);
+  const C = await openClient(wsUrl);
+  try {
+    A.send({ t: 'quick', name: '甲', duel: true });
+    await A.waitType('welcome');
+    const ra = await A.waitType('room');
+    assert.equal(ra.room.duel, true);
+    assert.equal(ra.room.isPublic, true);
+    B.send({ t: 'quick', name: '乙', duel: true });
+    await B.waitType('welcome');
+    const rb = await B.waitType('room');
+    assert.equal(rb.room.code, ra.room.code, '两个决斗玩家应进同一间房');
+    assert.equal(rb.room.duel, true);
+    assert.equal(rb.room.you, 1);
+
+    C.send({ t: 'quick', name: '丙' });
+    await C.waitType('welcome');
+    const rc = await C.waitType('room');
+    assert.notEqual(rc.room.code, ra.room.code);
+    assert.equal(rc.room.duel, false);
+    // 决斗房已满，普通玩家也进不去
+    assert.equal(rc.room.players.length <= 2, true);
+  } finally {
+    A.terminate();
+    B.terminate();
+    C.terminate();
+  }
+});
+
+test('1v1 决斗结算：over 带 duel 模式与三局两胜结果，败者 victory=false，且不写入排行榜', async () => {
+  const A = await openClient(wsUrl);
+  const B = await openClient(wsUrl);
+  try {
+    A.send({ t: 'create', name: '甲', duel: true });
+    await A.waitType('welcome');
+    const ra = await A.waitType('room');
+    const code = ra.room.code;
+    B.send({ t: 'join', code, name: '乙' });
+    await B.waitType('welcome');
+    await B.waitType('room');
+    A.send({ t: 'ready', ready: true });
+    B.send({ t: 'ready', ready: true });
+    await A.waitType('start');
+    const room = server.rooms.rooms.get(code);
+    assert.ok(room, 'room missing');
+    assert.equal(room!.sim.duel, true);
+    const boardBefore = (await (await fetch(`${httpBase}/api/leaderboard?tab=coop`)).json()) as { entries: unknown[] };
+
+    // 比分拨到 1:0，再让 1 号被 0 号击倒 → 2:0 结束整场
+    room!.sim.score[0] = 1;
+    for (let i = 0; i < 400; i++) {
+      if (room!.sim.phase === 'playing') {
+        const g = room!.sim.enemies.find((e) => e.ghost === 1);
+        if (g) {
+          room!.sim.players[1].hp = 1;
+          room!.sim.players[1].invuln = 0;
+          room!.sim.hit(g, 999, 'pulse', 0, 0, 0, 0);
+          break;
+        }
+      } else if (room!.sim.phase === 'levelup') {
+        room!.sim.autoPick(0);
+        room!.sim.autoPick(1);
+      }
+      await sleep(10);
+    }
+    const over = await A.waitType('over', undefined, 8000);
+    const overB = await B.waitType('over', undefined, 8000);
+    assert.equal(over.mode, 'duel');
+    assert.equal(overB.mode, 'duel');
+    assert.equal(over.rank, 0, '决斗不计名次');
+    assert.equal(over.summary.mode, 'duel');
+    assert.equal(over.players[0].victory, true);
+    assert.equal(over.players[1].victory, false);
+    assert.ok(over.players[0].level >= 1 && over.players[1].level >= 1);
+    const boardAfter = (await (await fetch(`${httpBase}/api/leaderboard?tab=coop`)).json()) as { entries: unknown[] };
+    assert.equal(boardAfter.entries.length, boardBefore.entries.length, '决斗不应写入排行榜');
+  } finally {
+    A.terminate();
+    B.terminate();
+  }
+});

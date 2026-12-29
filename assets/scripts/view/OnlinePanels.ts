@@ -9,6 +9,7 @@ import { attachAmbient } from './Ambient';
 
 export interface OnlinePanelHooks {
   onCreateRoom: (endless: boolean) => void;
+  onStartDuelSolo: () => void;   // 决斗面板里的人机练习（本地离线对 AI）
   onOpenJoin: () => void;
   onQuickMatch: () => void;
   onInvite: () => void;
@@ -44,6 +45,14 @@ export class OnlinePanels {
   private roomRoot: Node;
   private roomIdle: Node;
   private roomLobby: Node;
+  private roomTitle: Label;
+  private createBtn: ButtonRefs;
+  private endlessBtn: ButtonRefs;
+  private quickBtn: ButtonRefs;
+  private roomTip1: Label;
+  private roomTip2: Label;
+  // 当前房间面板是不是 1v1 决斗入口（复用“无尽房”按钮位做人机练习）
+  private duelHubNow = false;
   private roomStatus: Label;
   private roomCode: Label;
   private roomReadyBtn: ButtonRefs;
@@ -70,17 +79,20 @@ export class OnlinePanels {
 
     // ---- 联机大厅 ----
     this.roomRoot = this.makeMask('room');
-    labelNode('roomTitle', this.roomRoot, '双人联机', 56, COLOR.text, { bold: true, width: 600 }).node.setPosition(0, 404, 0);
+    this.roomTitle = labelNode('roomTitle', this.roomRoot, '双人联机', 56, COLOR.text, { bold: true, width: 600 });
+    this.roomTitle.node.setPosition(0, 404, 0);
     this.roomStatus = labelNode('roomStatus', this.roomRoot, '', 24, COLOR.accent, { width: 660 });
     this.roomStatus.node.setPosition(0, 344, 0);
 
     this.roomIdle = uiNode('roomIdle', this.roomRoot);
-    buttonNode(this.roomIdle, 'createBtn', ROOM.create, '创建好友房 · 90 秒', 36, COLOR.accent, '#06101f', () => hooks.onCreateRoom(false));
-    buttonNode(this.roomIdle, 'endlessBtn', ROOM.createEndless, '创建无尽房 · 不限时', 30, '#ff7a45', '#2a0d04', () => hooks.onCreateRoom(true));
+    this.createBtn = buttonNode(this.roomIdle, 'createBtn', ROOM.create, '创建好友房 · 90 秒', 36, COLOR.accent, '#06101f', () => hooks.onCreateRoom(false));
+    this.endlessBtn = buttonNode(this.roomIdle, 'endlessBtn', ROOM.createEndless, '创建无尽房 · 不限时', 30, '#ff7a45', '#2a0d04', () => (this.duelHubNow ? hooks.onStartDuelSolo() : hooks.onCreateRoom(true)));
     buttonNode(this.roomIdle, 'joinBtn', ROOM.join, '输入房间码加入', 34, COLOR.panel, COLOR.text, () => hooks.onOpenJoin(), COLOR.accent);
-    buttonNode(this.roomIdle, 'quickBtn', ROOM.quick, '快速匹配（90 秒房）', 34, COLOR.gold, '#1d1500', () => hooks.onQuickMatch());
-    labelNode('roomTip1', this.roomIdle, '好友房：把 4 位房间码发给好友，两人都点「准备」开局', 22, COLOR.dim, { width: 680 }).node.setPosition(0, -160, 0);
-    labelNode('roomTip2', this.roomIdle, '无尽房：不限时，难度持续爬升；成绩只记本地', 22, COLOR.dim, { width: 680 }).node.setPosition(0, -196, 0);
+    this.quickBtn = buttonNode(this.roomIdle, 'quickBtn', ROOM.quick, '快速匹配（90 秒房）', 34, COLOR.gold, '#1d1500', () => hooks.onQuickMatch());
+    this.roomTip1 = labelNode('roomTip1', this.roomIdle, '好友房：把 4 位房间码发给好友，两人都点「准备」开局', 22, COLOR.dim, { width: 680 });
+    this.roomTip1.node.setPosition(0, -160, 0);
+    this.roomTip2 = labelNode('roomTip2', this.roomIdle, '无尽房：不限时，难度持续爬升；成绩只记本地', 22, COLOR.dim, { width: 680 });
+    this.roomTip2.node.setPosition(0, -196, 0);
 
     this.roomLobby = uiNode('roomLobby', this.roomRoot);
     this.roomCode = labelNode('roomCode', this.roomLobby, '房间码 ----', 48, COLOR.gold, { bold: true, width: 600 });
@@ -185,8 +197,17 @@ export class OnlinePanels {
     return 'none';
   }
 
-  showRoom(room: RoomInfo | null, connText: string, ready: boolean): void {
+  showRoom(room: RoomInfo | null, connText: string, ready: boolean, duelHub = false): void {
     this.hideAll();
+    const duel = duelHub || !!room?.duel;
+    this.duelHubNow = duel;
+    this.roomTitle.string = duel ? '1v1 决斗' : '双人联机';
+    this.endlessBtn.node.active = true;
+    this.endlessBtn.label.string = duel ? '人机练习（离线）· 对战 AI' : '创建无尽房 · 不限时';
+    this.createBtn.label.string = duel ? '创建决斗房 · 三局两胜' : '创建好友房 · 90 秒';
+    this.quickBtn.label.string = duel ? '快速匹配（决斗）' : '快速匹配（90 秒房）';
+    this.roomTip1.string = duel ? '决斗房：把 4 位房间码发给对手，两人都点「准备」开局' : '好友房：把 4 位房间码发给好友，两人都点「准备」开局';
+    this.roomTip2.string = duel ? '三局两胜 · 每回合 45 秒 · 先赢 2 回合者获胜' : '无尽房：不限时，难度持续爬升；成绩只记本地';
     this.roomStatus.string = connText;
     this.roomStatus.color = hexColor(connText.includes('失败') || connText.includes('未连接') || connText.includes('中断') ? COLOR.gold : COLOR.accent);
 
@@ -196,7 +217,7 @@ export class OnlinePanels {
     this.roomBackBtn.label.string = inRoom ? '离开房间' : '返回主页';
 
     if (room) {
-      this.roomCode.string = (room.isPublic ? '快速匹配 · 已匹配' : '房间码 ' + room.code) + (room.endless ? ' · 无尽' : '');
+      this.roomCode.string = (room.isPublic ? '快速匹配 · 已匹配' : '房间码 ' + room.code) + (room.duel ? ' · 1v1 决斗' : room.endless ? ' · 无尽' : '');
       for (let i = 0; i < 2; i++) {
         const p = room.players[i];
         const c = this.roomCards[i];
@@ -228,7 +249,7 @@ export class OnlinePanels {
       const p2 = room.players.find(p => p && p.slot !== room.you);
       this.roomWaitHint.string = !p2
         ? '好友加入并都点准备后开局'
-        : room.isPublic ? '快速匹配将在两人到齐后自动开始' : '两人都准备后自动开局';
+        : room.isPublic ? '快速匹配将在两人到齐后自动开始' : room.duel ? '两人都准备后开始决斗' : '两人都准备后自动开局';
     }
     this.roomRoot.active = true;
   }

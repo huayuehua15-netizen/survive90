@@ -1,4 +1,4 @@
-import { Sim, COOP, computeSteer, pickAutopilotChoice } from '../../assets/scripts/core/index';
+import { Sim, COOP, DUEL, computeSteer, pickAutopilotChoice } from '../../assets/scripts/core/index';
 import type { SimEvent, RunSummary } from '../../assets/scripts/core/sim';
 import {
   SERVER_TICK_RATE, SNAPSHOT_EVERY_TICKS,
@@ -31,6 +31,7 @@ export interface RoomOptions {
   code: string;
   isPublic: boolean;
   endless?: boolean;
+  duel?: boolean;
   store: LeaderboardStore;
   e2e?: boolean;
   onDestroy?: (room: Room) => void;
@@ -41,6 +42,7 @@ export class Room {
   readonly code: string;
   readonly isPublic: boolean;
   readonly endless: boolean;
+  readonly duel: boolean;
   phase: RoomPhase = 'lobby';
   slots: SlotState[];
   sim: Sim;
@@ -69,6 +71,7 @@ export class Room {
     this.code = opts.code;
     this.isPublic = opts.isPublic;
     this.endless = !!opts.endless;
+    this.duel = !!opts.duel;
     this.store = opts.store;
     this.e2e = !!opts.e2e;
     this.onDestroyCb = opts.onDestroy;
@@ -76,11 +79,11 @@ export class Room {
     this.createdAt = this.nowFn();
     this.seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
     this.sim = new Sim({
-      width: COOP.ARENA_W,
-      height: COOP.ARENA_H,
+      width: this.duel ? DUEL.W : COOP.ARENA_W,
+      height: this.duel ? DUEL.H : COOP.ARENA_H,
       players: 2,
       seed: this.seed,
-      mode: this.endless ? 'endless' : 'coop',
+      mode: this.duel ? 'duel' : this.endless ? 'endless' : 'coop',
     });
     this.slots = [this.emptySlot(0), this.emptySlot(1)];
     this.janitor = setInterval(() => this.checkExpirations(), 2000);
@@ -149,6 +152,7 @@ export class Room {
       phase: this.phase,
       isPublic: this.isPublic,
       endless: this.endless,
+      duel: this.duel,
       you: slot,
       players: [this.slotInfo(this.slots[0]), this.slotInfo(this.slots[1])],
     };
@@ -250,10 +254,11 @@ export class Room {
       seed: this.seed,
       matchId: this.code + '-' + this.matchSeq,
       tickRate: SERVER_TICK_RATE,
-      arenaW: COOP.ARENA_W,
-      arenaH: COOP.ARENA_H,
+      arenaW: this.duel ? DUEL.W : COOP.ARENA_W,
+      arenaH: this.duel ? DUEL.H : COOP.ARENA_H,
       names: [this.slots[0].name || '玩家1', this.slots[1].name || '玩家2'],
       serverNow: this.nowFn(),
+      duel: this.duel,
     });
     if (this.sim.phase === 'levelup') this.sendChoicesTo(peer);
     else if (this.phase === 'over' && this.lastOverPayload) peer.sendJson(this.lastOverPayload);
@@ -461,11 +466,11 @@ export class Room {
 
     this.seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
     this.sim = new Sim({
-      width: COOP.ARENA_W,
-      height: COOP.ARENA_H,
+      width: this.duel ? DUEL.W : COOP.ARENA_W,
+      height: this.duel ? DUEL.H : COOP.ARENA_H,
       players: 2,
       seed: this.seed,
-      mode: this.endless ? 'endless' : 'coop',
+      mode: this.duel ? 'duel' : this.endless ? 'endless' : 'coop',
     });
     this.sim.start(this.seed, 2);
     this.phase = 'playing';
@@ -486,11 +491,12 @@ export class Room {
           seed: this.seed,
           matchId: this.code + '-' + this.matchSeq,
           tickRate: SERVER_TICK_RATE,
-          arenaW: COOP.ARENA_W,
-          arenaH: COOP.ARENA_H,
+          arenaW: this.duel ? DUEL.W : COOP.ARENA_W,
+          arenaH: this.duel ? DUEL.H : COOP.ARENA_H,
           names: [this.slots[0].name || '电脑搭档', this.slots[1].name || '电脑搭档'],
           serverNow: this.nowFn(),
           endless: this.endless,
+          duel: this.duel,
         });
         this.sendSnapshotTo(s.peer);
       }
@@ -550,8 +556,11 @@ export class Room {
         if (this.sim.pendingFor(s.slot) <= 0) continue;
         const needAuto = s.aiDriving || s.bot || !s.peer || (this.nowFn() - this.levelupSince > CHOICE_TIMEOUT_MS);
         if (!needAuto) continue;
-        const idx = pickAutopilotChoice(this.sim.choicesFor(s.slot));
-        if (this.sim.choose(idx, s.slot)) autoPicked = true;
+        // 托管/断线/超时：先按托管优先级选，选不中再由 autoPick 顺位兜底，保证一定选得掉
+        const opts = this.sim.choicesFor(s.slot);
+        const want = pickAutopilotChoice(opts);
+        if (want < opts.length && this.sim.choose(want, s.slot)) autoPicked = true;
+        else if (this.sim.autoPick(s.slot)) autoPicked = true;
       }
       if (autoPicked) this.afterChoiceChange();
     } else if (this.inLevelup) {
@@ -634,7 +643,7 @@ export class Room {
     const inLevelup = this.sim.phase === 'levelup';
     peer.sendJson({
       t: 'choices',
-      level: this.sim.players[0].level,
+      level: this.sim.players[slot].level,
       choices: inLevelup && pending > 0 ? this.sim.choicesFor(slot) : [],
       pending: inLevelup ? pending : 0,
       rerolls: this.sim.rerollsFor(slot),
@@ -657,14 +666,15 @@ export class Room {
         kills: p.kills,
         damage: Math.round(p.damageDealt),
         hp: Math.max(0, Math.round(p.hp)),
-        victory: summary.victory,
+        level: p.level,
+        victory: this.duel ? this.sim.duelWinner === s.slot : summary.victory,
       };
     });
 
     const humanNames = this.slots.filter(s => !s.bot).map(s => s.name).filter(Boolean);
     const teamName = humanNames.length >= 2 ? humanNames.join(' & ') : (humanNames[0] || '合作双人');
     let rank = 0;
-    if (summary.time >= 3 && !this.endless) {
+    if (summary.time >= 3 && !this.endless && !this.duel) {
       rank = this.store.add({
         name: teamName,
         score: summary.score,
@@ -693,7 +703,7 @@ export class Room {
       summary,
       players,
       rank,
-      mode: summary.mode === 'endless' ? 'endless' : 'coop',
+      mode: this.duel ? 'duel' : summary.mode === 'endless' ? 'endless' : 'coop',
     };
     this.lastOverPayload = payload;
     for (const s of this.slots) {

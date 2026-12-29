@@ -45,13 +45,14 @@ export class RoomManager {
     return null;
   }
 
-  private makeRoom(isPublic: boolean, endless = false): Room | null {
+  private makeRoom(isPublic: boolean, endless = false, duel = false): Room | null {
     const code = this.allocCode();
     if (!code) return null;
     const room = new Room({
       code,
       isPublic,
       endless,
+      duel,
       store: this.store,
       e2e: this.e2e,
       onDestroy: (r) => {
@@ -98,7 +99,7 @@ export class RoomManager {
         this.ensureWelcome(peer);
         if (msg.name) peer.name = sanitizeName(msg.name, peer.name);
         if (peer.room) peer.room.leave(peer, true);
-        const room = this.makeRoom(false, msg.endless === true);
+        const room = this.makeRoom(false, msg.endless === true, msg.duel === true);
         if (!room) {
           peer.sendJson({ t: 'error', code: 'SERVER_BUSY', message: '房间数量已达上限，请稍后再试' });
           return;
@@ -126,14 +127,15 @@ export class RoomManager {
         this.ensureWelcome(peer);
         if (msg.name) peer.name = sanitizeName(msg.name, peer.name);
         if (peer.room) peer.room.leave(peer, true);
+        const wantDuel = msg.duel === true;
         let room: Room | undefined;
         for (const r of this.rooms.values()) {
-          if (r.isPublic && !r.endless && r.phase === 'lobby' && r.hasOpenLobbySlot()) {
+          if (r.isPublic && !r.endless && r.duel === wantDuel && r.phase === 'lobby' && r.hasOpenLobbySlot()) {
             room = r;
             break;
           }
         }
-        if (!room) room = this.makeRoom(true) || undefined;
+        if (!room) room = this.makeRoom(true, false, wantDuel) || undefined;
         if (!room) {
           peer.sendJson({ t: 'error', code: 'SERVER_BUSY', message: '服务器繁忙，请稍后再试' });
           return;
