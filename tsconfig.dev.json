@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "lib": ["ES2020", "DOM"],
+    "types": ["@cocos/creator-types/engine", "node"]
+  },
+  "include": ["assets/scripts/**/*.ts", "dev/**/*.ts", "server/src/**/*.ts", "tests/**/*.ts"]
+}

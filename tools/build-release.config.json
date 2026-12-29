@@ -1,0 +1,47 @@
+{
+  "platform": "web-mobile",
+  "debug": false,
+  "outputName": "web-mobile",
+  "taskName": "web-mobile",
+  "buildMode": "normal",
+  "mainBundleCompressionType": "merge_dep",
+  "name": "douyin-game",
+  "server": "",
+  "engineModulesConfigKey": "defaultConfig",
+  "buildPath": "project://build",
+  "mangleProperties": false,
+  "md5Cache": false,
+  "skipCompressTexture": false,
+  "sourceMaps": false,
+  "overwriteProjectSettings": {
+    "includeModules": {
+      "gfx-webgl2": "on",
+      "physics": "inherit-project-setting",
+      "physics-2d": "inherit-project-setting"
+    },
+    "macroConfig": {
+      "cleanupImageCache": "inherit-project-setting"
+    }
+  },
+  "nativeCodeBundleMode": "both",
+  "polyfills": { "asyncFunctions": true },
+  "experimentalEraseModules": false,
+  "startSceneAssetBundle": false,
+  "bundleConfigs": [],
+  "inlineEnum": true,
+  "useBuiltinServer": false,
+  "mainBundleIsRemote": false,
+  "useSplashScreen": true,
+  "bundleCommonChunk": false,
+  "packAutoAtlas": true,
+  "startScene": "9a6c2e40-3b7d-4c58-8e21-6f4a0d9b7c33",
+  "scenes": [
+    { "url": "db://assets/scenes/Game.scene", "uuid": "9a6c2e40-3b7d-4c58-8e21-6f4a0d9b7c33" }
+  ],
+  "wasmCompressionMode": false,
+  "binGroupConfig": { "threshold": 16, "enable": false },
+  "packages": {
+    "adsense-h5g-plugin": { "enableAdsense": false, "enableTestAd": false },
+    "web-mobile": { "useWebGPU": false, "orientation": "auto", "embedWebDebugger": false }
+  }
+}

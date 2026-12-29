@@ -1,0 +1,31 @@
+{
+  "name": "survive90",
+  "uuid": "4f7a2c1e-9b3d-4a6e-8c25-1d0e7b9f3a64",
+  "version": "1.0.0",
+  "description": "90 秒生存：Cocos Creator 3.8 + TypeScript 的双人合作 Roguelite 生存射击（H5）",
+  "license": "MIT",
+  "creator": {
+    "version": "3.8.8"
+  },
+  "scripts": {
+    "sprites": "node tools/gen-sprites.mjs",
+    "audio": "python tools/gen-audio.py",
+    "server": "node tools/build-server.mjs && node server/dist/server.mjs",
+    "build:server": "node tools/build-server.mjs",
+    "preview": "node tools/serve.mjs",
+    "preview:canvas": "node tools/serve.mjs --canvas",
+    "bench": "node tools/bench.mjs",
+    "trace": "node tools/trace.mjs",
+    "test": "node tools/run-tests.mjs",
+    "smoke": "node tools/smoke-serve.mjs",
+    "check": "tsc -p tsconfig.dev.json --noEmit"
+  },
+  "devDependencies": {
+    "@cocos/creator-types": "3.8.8",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2",
+    "ws": "^8.23.4"
+  }
+}

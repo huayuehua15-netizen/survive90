@@ -1,0 +1,20 @@
+node_modules/
+temp/
+library/
+local/
+build/
+profiles/
+dev/out/
+dev/ai/
+server/data/
+backups/
+static/web-mobile/
+*.log
+.DS_Store
+# 本机工具/代理的私有目录，不入库
+.box-agent/
+.workbuddy/
+.wbapp_*
+
+# 调试遗留截图
+bugcheck-menu.png
