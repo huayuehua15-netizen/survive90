@@ -2,7 +2,7 @@
   "name": "survive90",
   "uuid": "4f7a2c1e-9b3d-4a6e-8c25-1d0e7b9f3a64",
   "version": "1.0.0",
-  "description": "90 秒生存：Cocos Creator 3.8 + TypeScript 的双人合作 Roguelite 生存射击（H5）",
+  "description": "90 秒生存（Survive 90）：Cocos Creator 3.8 + TypeScript 的 H5 Roguelite 生存射击，支持双人联机合作",
   "license": "MIT",
   "creator": {
     "version": "3.8.8"
@@ -27,5 +27,15 @@
     "esbuild": "^0.25.0",
     "typescript": "^5.7.2",
     "ws": "^8.23.4"
-  }
+  },
+  "keywords": [
+    "cocos-creator",
+    "typescript",
+    "roguelite",
+    "survivors-like",
+    "co-op",
+    "multiplayer",
+    "websocket",
+    "h5-game"
+  ]
 }

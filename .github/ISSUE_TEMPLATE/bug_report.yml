@@ -1,0 +1,31 @@
+name: Bug 反馈
+description: 游戏、联机或构建出了问题
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 描述现象和期望的结果
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 选择「单人 90 秒」
+        3. ……
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      placeholder: 浏览器 / 系统 / 模式（单人 / 双人 / 无尽）/ 提交版本
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 控制台报错、截图可直接粘贴
