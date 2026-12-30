@@ -113,7 +113,7 @@ export class Panels {
     this.menu = this.makeMask('menu', COLOR.accent);
     // 顶部小标签：给标题区一个「游戏名片」的层次
     pillNode(this.menu, 'tag', 310, 44, 'SURVIVE 90 · 肉鸽生存', 20, COLOR.accent, '#0e1a38', COLOR.accent).node.parent!.setPosition(0, 436, 0);
-    const title = labelNode('title', this.menu, '90秒生存', 92, COLOR.text, { bold: true, width: 620 });
+    const title = labelNode('title', this.menu, '灰潮', 92, COLOR.text, { bold: true, width: 620 });
     title.node.setPosition(0, 338, 0);
     const outline = title.node.addComponent(LabelOutline);
     outline.color = hexColor('#0a1838');

@@ -1,6 +1,6 @@
 <div align="center">
 
-# Survive 90 · 90 秒生存
+# 灰潮 · Survive 90
 
 **Cocos Creator 3.8 + TypeScript 的 H5 Roguelite 生存射击，支持双人联机合作**
 
@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/huayuehua15-netizen/survive90/actions/workflows/ci.yml/badge.svg)](https://github.com/huayuehua15-netizen/survive90/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4fd8ff.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-34%20passing-64f59b.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-53%20passing-64f59b.svg)](tests)
 [![Cocos Creator](https://img.shields.io/badge/Cocos%20Creator-3.8.8-2f6fed.svg)](https://www.cocos.com/creator)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178c6.svg)](tsconfig.json)
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933.svg)](https://nodejs.org)
@@ -21,7 +21,7 @@
 
 ## 简介
 
-**Survive 90（90 秒生存）** 是一款 2D 俯视角、随机升级的轻度 Roguelite 生存射击游戏，浏览器打开即玩。
+**灰潮（Survive 90）** 是一款 2D 俯视角、随机升级的轻度 Roguelite 生存射击游戏，浏览器打开即玩。
 
 - **单人 90 秒**：在 1440×2560 的科技竞技场里活满 90 秒。击杀敌人掉落经验宝石，升级后三选一强化，技能满级后还能两两融合成更强的武器。
 - **双人联机**：创建 4 位数字房间码，和好友一起撑 90 秒，或者开一局不限时的双人无尽房。倒地后有 20 秒流血倒计时，队友靠近 2.4 秒就能把你扶起来。

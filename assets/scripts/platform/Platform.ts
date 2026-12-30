@@ -180,7 +180,7 @@ export const Platform = {
       api.onShareAppMessage(() => {
         const code = getRoomCode ? getRoomCode() : null;
         if (code) return { title: `来组队打 90 秒！房间码 ${code}`, query: 'room=' + code };
-        return { title: '90 秒生存挑战，来试试你能撑多久' };
+        return { title: '《灰潮》挑战，来试试你能撑多久' };
       });
     } catch (e) {
       // 分享接口缺失就静默跳过
@@ -263,7 +263,7 @@ export const Platform = {
     if (api && typeof api.shareAppMessage === 'function') {
       try {
         api.shareAppMessage({
-          title: `来《90秒生存》和我组队！房间码 ${code}`,
+          title: `来《灰潮》和我组队！房间码 ${code}`,
           query: 'room=' + code,
         });
         return 'shared';

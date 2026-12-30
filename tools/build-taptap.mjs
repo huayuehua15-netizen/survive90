@@ -21,7 +21,7 @@ const opt = (flag) => {
   return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : '';
 };
 
-const TITLE = '90 秒生存';
+const TITLE = '灰潮';
 const OUT_NAME = 'taptap-h5';
 const outDir = path.join(root, 'build', OUT_NAME);
 const zipPath = path.join(root, 'build', `${OUT_NAME}.zip`);
