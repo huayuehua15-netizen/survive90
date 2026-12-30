@@ -31,7 +31,7 @@ npm run build:taptap -- --server wss://game.example.com
 ```
 
 - 环境变量：`COCOS_CREATOR` 指定 CocosCreator 可执行文件（默认 `D:/Cocos/Creator/3.8.8/CocosCreator.exe`）；`SURVIVE90_ONLINE_SERVER` 等价于 `--server`；`--skip-build` 复用已有 `build/taptap-h5` 只做后处理与打包（注意它不会清掉上次注入的服务器地址，换地址时请完整构建）。
-- 脚本 `tools/build-taptap.mjs` 做三件事：Cocos CLI 构建 `web-mobile`（配置 `tools/build-taptap.config.json`，`debug:false`）→ 后处理 `index.html`（标题「灰潮」、`viewport-fit=cover`、可选注入 `window.__SURVIVE90_ONLINE_SERVER__`）→ 校验并打 ZIP（入口在根、资源全部相对路径、不超过 60 MB）。
+- 脚本 `tools/build-taptap.mjs` 做三件事：Cocos CLI 构建 `web-mobile`（配置 `tools/build-taptap.config.json`，`debug:false`）→ 后处理 `index.html`（标题「末刻」、`viewport-fit=cover`、可选注入 `window.__SURVIVE90_ONLINE_SERVER__`）→ 校验并打 ZIP（入口在根、资源全部相对路径、不超过 60 MB）。
 
 ## 4. 相对网页版改了什么
 
@@ -81,7 +81,7 @@ taptap-cli auth status --json          # 未登录按 CLI 提示登录
 taptap-cli overview --json             # 取 developerId（有多个厂商时必须由你指定）
 
 taptap-cli app create --dev-id <developerId> \
-  --data '{"title":"灰潮","category":"arcade","developer_role":"developer","package_type":"h5","platforms":["android","windows_official"]}' \
+  --data '{"title":"末刻","category":"arcade","developer_role":"developer","package_type":"h5","platforms":["android","windows_official"]}' \
   --idempotency-key create-survive90-1 --yes --json
 
 taptap-cli upload-h5-package build/taptap-h5.zip --dev-id <developerId> --app-id <appId> \
@@ -93,7 +93,7 @@ taptap-cli test-qr-code --dev-id <developerId> --app-id <appId> \
 
 上传后先用自测二维码在 TapTap App 里真机验收，再绑定 `main` 槽、补素材与资质、预检、提审。
 
-> **重名提醒**：游戏现名「灰潮」。TapTap 上已有同名卡牌游戏《灰潮》（app/977512，2026-10-18 上线）以及《灰潮 ASHTIDE》《灰潮战线·末日战机》等近似名称。若 `app create` 因重名被拒，保留「灰潮」品牌、改用备选名：**灰潮：九十秒** 或 **灰潮九十秒**（同时把 `Panels.ts` 标题、`tools/build-taptap.mjs` 的 `TITLE`、`index.html` 标题一起改掉再重打包）。
+> **重名提醒**：游戏现名「末刻」（英文副标 LAST TICK）。2026-12-30 已检索 TapTap / Steam / 应用商店，未发现同名游戏（注意区分《终末余烬》《食刻》《余影》等不同作品）。若 `app create` 因近似重名被拒，改用备选名：**熔光** 或 **余刻**（2026-12-30 检索同样未见同名游戏；同时把 `Panels.ts` 标题、`tools/build-taptap.mjs` 的 `TITLE`、`index.html` 标题一起改掉再重打包）。
 
 ## 7. 上线前你要准备 / 确认的事项
 
@@ -139,7 +139,7 @@ TapTap H5 容器里 WebSocket / fetch 可用，但后端必须是公网可达的
   - 参考：辽宁省阜新市中级人民法院《游戏规则类似，是否构成著作权侵权？》（`https://fx.lncourt.gov.cn/article/detail/2026/02/id/9195027.shtml`）；最高人民法院知识产权法庭 2024 年典型案例专家点评（`https://ipc.court.gov.cn/zh-cn/news/view-4211.html`）。
 - TapTap 侧：《TapTap 游戏审核规范细则》禁止侵害他人著作权 / 商标权，不收录破解、盗版、未授权素材；《游戏限流原因解读》把「抄袭、换皮」定义为反编译、直接搬运代码 / 美术 / 文案 / 数值结构或使用未授权 IP，并建议保留原创过程证据；同时「热门品类高度同质化」会影响分发权重，平台鼓励差异化。
   - 参考：`https://developer.taptap.cn/docs/en/store/release/publish/agree/`、`https://developer.taptap.cn/docs/en/store/operation/traffic-limitation/`。
-- 本项目的实际情况：全部美术由 `tools/gen-sprites.mjs` 程序化生成、音效由 `tools/gen-audio.py` 合成，没有第三方素材；代码原创；游戏名「灰潮」、界面与 1v1 决斗规则为自研。风险低。
+- 本项目的实际情况：全部美术由 `tools/gen-sprites.mjs` 程序化生成、音效由 `tools/gen-audio.py` 合成，没有第三方素材；代码原创；游戏名「末刻」、界面与 1v1 决斗规则为自研。风险低。
 - 建议：① 名称、图标、宣传语不蹭他人游戏名 / 商标（不用「吸血鬼幸存者」「Vampire Survivors」「弹壳特攻队」等，不写「XX 同款 / 复刻」）；② 保留 git 历史与生成脚本作为原创证据；③ 宣传突出差异点（90 秒限时评分、双人合作救援、1v1 三局两胜、融合配方、取舍卡）；④ 以后若加入外包美术、音乐或字体，先确认授权（开源字体注意许可证）。
 
 ### 11.2 要不要接 TapTap 登录？是不是「免安装在线玩」？

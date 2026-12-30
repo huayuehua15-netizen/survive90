@@ -1,6 +1,6 @@
 <div align="center">
 
-# 灰潮 · Survive 90
+# 末刻 · LAST TICK
 
 **Cocos Creator 3.8 + TypeScript 的 H5 Roguelite 生存射击，支持双人联机合作**
 
@@ -21,7 +21,7 @@
 
 ## 简介
 
-**灰潮（Survive 90）** 是一款 2D 俯视角、随机升级的轻度 Roguelite 生存射击游戏，浏览器打开即玩。
+**末刻（LAST TICK）** 是一款 2D 俯视角、随机升级的轻度 Roguelite 生存射击游戏，浏览器打开即玩。
 
 - **单人 90 秒**：在 1440×2560 的科技竞技场里活满 90 秒。击杀敌人掉落经验宝石，升级后三选一强化，技能满级后还能两两融合成更强的武器。
 - **双人联机**：创建 4 位数字房间码，和好友一起撑 90 秒，或者开一局不限时的双人无尽房。倒地后有 20 秒流血倒计时，队友靠近 2.4 秒就能把你扶起来。
@@ -210,4 +210,4 @@ dev/                     浏览器 Canvas 预览与基准/追踪脚本
 
 ## 开源协议
 
-[MIT](LICENSE) © Survive 90 contributors
+[MIT](LICENSE) © 末刻 contributors

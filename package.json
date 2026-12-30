@@ -2,7 +2,7 @@
   "name": "survive90",
   "uuid": "4f7a2c1e-9b3d-4a6e-8c25-1d0e7b9f3a64",
   "version": "1.0.0",
-  "description": "灰潮（Survive 90）：Cocos Creator 3.8 + TypeScript 的 H5 Roguelite 生存射击，支持双人联机合作",
+  "description": "末刻（LAST TICK）：Cocos Creator 3.8 + TypeScript 的 H5 Roguelite 生存射击，支持双人联机合作",
   "license": "MIT",
   "creator": {
     "version": "3.8.8"

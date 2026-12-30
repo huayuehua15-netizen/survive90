@@ -1,4 +1,4 @@
-"""程序化合成《灰潮》原创音效与无缝循环 BGM（零外部版权素材）。
+"""程序化合成《末刻》原创音效与无缝循环 BGM（零外部版权素材）。
 
 输出：assets/resources/audio/*.mp3（单声道 MP3，体积小，适配 Cocos AudioClip 与抖音内嵌音频）
 运行：python tools/gen-audio.py

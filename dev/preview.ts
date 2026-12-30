@@ -450,7 +450,7 @@ function drawMask(): void {
 
 function drawMenu(): void {
   drawMask();
-  textC('灰潮', 0, 210, 88, COLOR.text, { bold: true, width: 620 });
+  textC('末刻', 0, 210, 88, COLOR.text, { bold: true, width: 620 });
   rectC(0, 140, 110, 8, 4, { fill: COLOR.accent });
   textC('活下来，活得久一点', 0, 92, 30, COLOR.dim, { width: 600 });
   textC('最高分 ' + best, 0, 8, 32, COLOR.gold, { bold: true, width: 420 });

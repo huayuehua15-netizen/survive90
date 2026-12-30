@@ -55,7 +55,7 @@ const canvasPage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>灰潮 · preview</title>
+<title>末刻 · preview</title>
 <style>
 html,body{margin:0;height:100%;background:#05070f;overflow:hidden}
 body{display:grid;place-items:center}
