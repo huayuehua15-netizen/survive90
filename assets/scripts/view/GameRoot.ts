@@ -179,6 +179,19 @@ export class GameRoot extends Component {
     return { w: vs.width > 0 ? vs.width : designW, h: vs.height > 0 ? Math.max(400, vs.height) : 1280 };
   }
 
+  // 顶部安全区换算成设计稿单位：FIXED_WIDTH 竖屏 / SHOW_ALL 宽屏都按「设计稿 720×1280 装进画布」求缩放。
+  // 只用于把 HUD 顶栏往下挪，避免被 TapTap 容器右上角胶囊和状态栏盖住；普通浏览器为 0。
+  private safeTopDesign(): number {
+    const css = Platform.safeTopInset();
+    if (css <= 0) return 0;
+    const cv = game.canvas as HTMLCanvasElement | null;
+    const cw = cv?.clientWidth || 0;
+    const ch = cv?.clientHeight || 0;
+    if (cw <= 0 || ch <= 0) return 0;
+    const unitsPerPx = 1 / Math.min(cw / 720, ch / 1280);
+    return Math.min(Math.round(css * unitsPerPx), Math.round(this.visH * 0.2));
+  }
+
   // 画布尺寸在首帧后才稳定。以引擎可见尺寸为准（点击/渲染都按它映射），
   // 连续几次读数一致或等满 2.5s 再启动，避免按中间态布局。
   // 用 setTimeout 而非 scheduleOnce：后台标签页会暂停渲染帧，但仍要能完成启动。
@@ -236,7 +249,7 @@ export class GameRoot extends Component {
     bg.getComponent(Sprite)!.type = Sprite.Type.TILED;
 
     this.world = new WorldView(this.node, frames, this.visW, this.visH);
-    this.hud = new Hud(this.node, this.visW, this.visH, () => this.onHudExit());
+    this.hud = new Hud(this.node, this.visW, this.visH, () => this.onHudExit(), this.safeTopDesign());
     this.panels = new Panels(this.node, this.visW, this.visH, frames, {
       onStart: () => this.onPrimaryAction(),
       onStartEndless: () => this.startSolo(true),
@@ -358,7 +371,7 @@ export class GameRoot extends Component {
 
   private serverText(): string {
     const urls = resolveServerUrls();
-    if (!urls.wsUrl) return '联机服务器：未配置';
+    if (!urls.wsUrl) return Platform.isTap() ? '联机服务器：未配置（离线版）' : '联机服务器：未配置';
     if (this.netState === 'connected') return '联机服务器：在线';
     if (this.netState === 'connecting' || this.netState === 'reconnecting') return '联机服务器：连接中…';
     return '联机服务器：就绪（进入联机自动连接）';
@@ -423,7 +436,11 @@ export class GameRoot extends Component {
 
   private connText(): string {
     const urls = resolveServerUrls();
-    if (!urls.wsUrl) return '未配置联机服务器地址（开发预览请先启动后端）';
+    if (!urls.wsUrl) {
+      return Platform.isTap()
+        ? '未配置联机服务器：当前为离线版，可直接玩单人与 1v1 人机练习'
+        : '未配置联机服务器地址（开发预览请先启动后端）';
+    }
     switch (this.netState) {
       case 'connected':
         if (this.room) return this.room.phase === 'playing' ? '对局进行中' : '已连接服务器 · 等待开局';
@@ -1042,13 +1059,15 @@ export class GameRoot extends Component {
       Platform.saveBest(this.best);
     }
     const canRevive = !sum.victory && !sim.reviveUsed && Platform.rewardedAdAvailable();
-    const reviveLabel = Platform.isMockAd() ? '免费复活（预览）' : '看广告复活';
+    const reviveLabel = Platform.isMockAd() ? (Platform.isTap() ? '免费复活' : '免费复活（预览）') : '看广告复活';
     const endless = sum.mode === 'endless';
+    // 离线包（如未配置联机服务器的 TapTap 上架包）没有可上传的后端，直接提示离线
+    const hasServer = !!resolveServerUrls().wsUrl;
     const extra: OverExtra = {
       canRevive,
       reviveLabel,
       rematchText: '再来一局',
-      rankText: endless ? '无尽模式 · 仅本地记录' : '正在上传云端…',
+      rankText: endless ? '无尽模式 · 仅本地记录' : hasServer ? '正在上传云端…' : '离线模式 · 仅保存本地',
     };
     this.overCtx = { sum, best: Math.max(prevBest, sum.score), isNew, extra };
     this.panels?.showOver(sum, this.overCtx.best, isNew, extra);
@@ -1063,13 +1082,15 @@ export class GameRoot extends Component {
       // 无尽模式分数不计入限时排行榜，避免和 90 秒成绩混排
       this.pendingSoloSubmit = null;
     } else if (canRevive) {
-      this.pendingSoloSubmit = { name: this.nickname, summary: sum };
-    } else if (sum.time >= 1) {
+      if (hasServer) this.pendingSoloSubmit = { name: this.nickname, summary: sum };
+    } else if (sum.time < 1) {
+      this.updateSoloRankText(sum, '本局时间太短，未上传排行');
+    } else if (!hasServer) {
+      this.updateSoloRankText(sum, '离线模式 · 仅保存本地');
+    } else {
       submitSoloScore(Platform.requestJson, this.nickname, sum)
         .then((res) => this.updateSoloRankText(sum, `云端排名 #${res.rank}`))
         .catch(() => this.updateSoloRankText(sum, '离线模式 · 仅保存本地'));
-    } else {
-      this.updateSoloRankText(sum, '本局时间太短，未上传排行');
     }
   }
 
@@ -1297,6 +1318,10 @@ export class GameRoot extends Component {
 
   private refreshRank(): void {
     const tab = this.rankTab;
+    if (!resolveServerUrls().wsUrl) {
+      this.onlinePanels?.showRank(tab, [], '排行榜需要配置联机服务器后可用');
+      return;
+    }
     this.onlinePanels?.showRank(tab, null, '加载中…');
     fetchLeaderboard(Platform.requestJson, tab, 20)
       .then((entries) => {

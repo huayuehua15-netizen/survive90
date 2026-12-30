@@ -59,10 +59,11 @@ export class Hud {
   private lastMateKey = '';
   private hintText = '按住屏幕拖动移动，武器会自动开火';
 
-  constructor(parent: Node, visW: number, visH: number, onExit?: () => void) {
+  // topInset：顶部安全区（设计稿单位），TapTap 容器里给胶囊菜单/状态栏让位；普通浏览器为 0
+  constructor(parent: Node, visW: number, visH: number, onExit?: () => void, topInset = 0) {
     this.visW = visW;
     this.visH = visH;
-    this.top = visH / 2;
+    this.top = visH / 2 - Math.max(0, topInset);
     this.root = uiNode('hud', parent);
 
     // 屏幕暗角：四周压暗，让视线聚焦到中间的战斗区域
@@ -82,9 +83,9 @@ export class Hud {
 
     const top = this.top;
     const barsG = graphicsNode('bars', this.root);
-    // 顶栏：深色渐变 + 底部压暗过渡 + 亮色发丝线
+    // 顶栏：深色渐变 + 底部压暗过渡 + 亮色发丝线；底板一直铺到屏幕最上沿（安全区留白也是深色）
     barsG.fillColor = hexColor('#060b1a', 0.82);
-    barsG.rect(-visW / 2, top - STRIP_H, visW, STRIP_H);
+    barsG.rect(-visW / 2, top - STRIP_H, visW, STRIP_H + Math.max(0, visH / 2 - top));
     barsG.fill();
     for (let k = 0; k < 4; k++) {
       barsG.fillColor = hexColor('#040814', 0.1 + k * 0.05);

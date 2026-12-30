@@ -2,6 +2,7 @@ import type { GameSocket } from '../net/NetClient';
 import { resolveServerUrls } from '../net/config';
 
 declare const tt: any;
+declare const tap: any;
 
 const BEST_KEY = 'survive90.best';
 const NAME_KEY = 'survive90.name';
@@ -23,6 +24,22 @@ function ttApi(): any {
   return typeof tt !== 'undefined' && tt ? tt : null;
 }
 
+// TapTap H5 容器会在页面加载阶段注入全局 tap；官方推荐的判定方式见 H5 引擎适配文档
+function tapApi(): any {
+  return typeof tap !== 'undefined' && tap && typeof tap.login === 'function' ? tap : null;
+}
+
+// 小游戏平台接口：抖音 tt 优先，其次 TapTap tap；普通浏览器返回 null
+function miniApi(): any {
+  return ttApi() || tapApi();
+}
+
+// 是否配置了真实激励视频（平台接口 + 广告位 ID）。抖音上线前必须填；TapTap 可留空走免费复活
+function hasRealAd(): boolean {
+  const api = miniApi();
+  return !!api && typeof api.createRewardedVideoAd === 'function' && !!adUnitId();
+}
+
 function localStore(): any {
   try {
     return (globalThis as any).localStorage ?? null;
@@ -41,7 +58,7 @@ function sessionStore(): any {
 
 function storageGet(key: string): string {
   try {
-    const api = ttApi();
+    const api = miniApi();
     if (api) {
       const v = api.getStorageSync(key);
       return v === '' || v === null || v === undefined ? '' : String(v);
@@ -54,7 +71,7 @@ function storageGet(key: string): string {
 
 function storageSet(key: string, value: string): void {
   try {
-    const api = ttApi();
+    const api = miniApi();
     if (api) api.setStorageSync(key, value);
     else localStore()?.setItem(key, value);
   } catch (e) {
@@ -114,7 +131,7 @@ export const Platform = {
   loadNetToken(): string {
     if (netTokenMem) return netTokenMem;
     try {
-      const api = ttApi();
+      const api = miniApi();
       const v = api ? api.getStorageSync(NET_TOKEN_KEY) : sessionStore()?.getItem(NET_TOKEN_KEY);
       return v ? String(v) : '';
     } catch (e) {
@@ -125,7 +142,7 @@ export const Platform = {
   saveNetToken(token: string): void {
     netTokenMem = token;
     try {
-      const api = ttApi();
+      const api = miniApi();
       if (api) api.setStorageSync(NET_TOKEN_KEY, token);
       else sessionStore()?.setItem(NET_TOKEN_KEY, token);
     } catch (e) {
@@ -134,7 +151,7 @@ export const Platform = {
   },
 
   vibrate(): void {
-    const api = ttApi();
+    const api = miniApi();
     if (api && typeof api.vibrateShort === 'function') {
       try {
         api.vibrateShort({ type: 'light' });
@@ -145,7 +162,7 @@ export const Platform = {
   },
 
   vibrateHeavy(): void {
-    const api = ttApi();
+    const api = miniApi();
     if (api && typeof api.vibrateShort === 'function') {
       try {
         api.vibrateShort({ type: 'medium' });
@@ -180,7 +197,7 @@ export const Platform = {
           if (digits.length === 4) return digits;
         }
       }
-      const api = ttApi();
+      const api = miniApi();
       if (api) {
         const opts = (typeof api.getEnterOptionsSync === 'function' ? api.getEnterOptionsSync() : null)
           ?? (typeof api.getLaunchOptionsSync === 'function' ? api.getLaunchOptionsSync() : null);
@@ -198,7 +215,7 @@ export const Platform = {
 
   // 复制文本：抖音 setClipboardData 或浏览器 clipboard，失败返回 false
   async copyText(text: string): Promise<boolean> {
-    const api = ttApi();
+    const api = miniApi();
     if (api && typeof api.setClipboardData === 'function') {
       return new Promise<boolean>((resolve) => {
         try {
@@ -270,14 +287,44 @@ export const Platform = {
     return !!ttApi();
   },
 
-  // 非抖音环境下提供浏览器模拟广告，方便预览与自动化测试完整复活流程
+  // 运行在 TapTap H5 容器里（tap.login 可用）
+  isTap(): boolean {
+    return !!tapApi();
+  },
+
+  // TapTap H5 容器顶部安全区（CSS 像素）：容器已把系统安全区与右上角胶囊底部合并进 env(safe-area-inset-top)，
+  // 老容器再用 tap.getMenuButtonBoundingClientRect().bottom 兜底（二者取最大，绝不叠加）；普通浏览器为 0
+  safeTopInset(): number {
+    try {
+      let css = 0;
+      const doc = (globalThis as any).document;
+      if (doc && doc.body && typeof doc.createElement === 'function') {
+        const probe = doc.createElement('div');
+        probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none;';
+        doc.body.appendChild(probe);
+        const h = typeof probe.getBoundingClientRect === 'function' ? probe.getBoundingClientRect().height : 0;
+        doc.body.removeChild(probe);
+        if (Number.isFinite(h) && h > 0) css = h;
+      }
+      const api = tapApi();
+      if (api && typeof api.getMenuButtonBoundingClientRect === 'function') {
+        const bottom = Number(api.getMenuButtonBoundingClientRect()?.bottom);
+        if (Number.isFinite(bottom) && bottom > css) css = bottom;
+      }
+      return css;
+    } catch (e) {
+      return 0;
+    }
+  },
+
+  // 浏览器预览 / 未配置广告位的 TapTap 上架包：复活不播广告，直接免费复活
   isMockAd(): boolean {
-    return !ttApi();
+    return !ttApi() && !hasRealAd();
   },
 
   rewardedAdAvailable(): boolean {
-    const api = ttApi();
-    if (api) return typeof api.createRewardedVideoAd === 'function' && !!adUnitId();
+    // 抖音：必须配置广告位才给复活入口；TapTap / 浏览器：有广告位走激励视频，没有就免费复活
+    if (ttApi()) return hasRealAd();
     return true;
   },
 
@@ -287,7 +334,8 @@ export const Platform = {
 
   // 只在完整播放（isEnded）后回调 true；任何关闭中途/加载失败都不发奖励
   showRewardedAd(onResult: (ok: boolean, reason?: string) => void): void {
-    const api = ttApi();
+    const tt = ttApi();
+    const api = tt || tapApi();
     if (!api) {
       if (mockAdRunner) mockAdRunner((ok) => onResult(ok));
       else setTimeout(() => onResult(true), 50);
@@ -295,7 +343,12 @@ export const Platform = {
     }
     const unit = adUnitId();
     if (typeof api.createRewardedVideoAd !== 'function' || !unit) {
-      onResult(false, '广告位 ID 未配置');
+      if (tt) {
+        onResult(false, '广告位 ID 未配置');
+        return;
+      }
+      // TapTap 上架包未配置广告位：免费复活，不弹占位广告
+      setTimeout(() => onResult(true), 50);
       return;
     }
     if (adInFlight) {
@@ -358,7 +411,7 @@ export const Platform = {
   isE2E(): boolean {
     const loc = (globalThis as any).location;
     if (loc && typeof loc.search === 'string' && /[?&]e2e=1\b/.test(loc.search)) return true;
-    const api = ttApi();
+    const api = miniApi();
     if (api) {
       const opts =
         (typeof api.getEnterOptionsSync === 'function' ? api.getEnterOptionsSync() : null) ||
@@ -423,6 +476,7 @@ export const Platform = {
     const base = resolveServerUrls().httpBase;
     const url = base ? base.replace(/\/+$/, '') + path : path;
     const api = ttApi();
+    if (!base && !api) return Promise.reject(new Error('未配置联机服务器地址'));
     if (api && typeof api.request === 'function') {
       return new Promise<any>((resolve, reject) => {
         try {

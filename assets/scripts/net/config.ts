@@ -1,5 +1,7 @@
-// 抖音小游戏正式联机服务器地址（部署到自己的服务器后填写，例如 'wss://game.example.com'）。
+// 正式联机服务器地址（部署到自己的服务器后填写，例如 'wss://game.example.com'）。
 // 本地开发 / 浏览器预览留空即可自动推导（同源 / :8787）。
+// TapTap 上架包无需改这里：构建时用 `node tools/build-taptap.mjs --server wss://...`（或环境变量
+// SURVIVE90_ONLINE_SERVER）注入，见 docs/TapTap上架说明.md。
 export const ONLINE_SERVER = '';
 
 export interface ServerUrls {
@@ -29,15 +31,22 @@ function queryParam(name: string): string | null {
       const v = new URLSearchParams(loc.search).get(name);
       if (v) return v;
     }
-    const tt = (globalThis as any).tt;
-    if (tt && typeof tt.getLaunchOptionsSync === 'function') {
-      const q = tt.getLaunchOptionsSync()?.query;
-      if (q && q[name]) return String(q[name]);
+    for (const api of [(globalThis as any).tt, (globalThis as any).tap]) {
+      if (api && typeof api.getLaunchOptionsSync === 'function') {
+        const q = api.getLaunchOptionsSync()?.query;
+        if (q && q[name]) return String(q[name]);
+      }
     }
   } catch {
     // ignore
   }
   return null;
+}
+
+// TapTap H5 容器会在页面加载阶段注入全局 tap（官方判定方式：typeof tap.login === 'function'）
+function isTapContainer(): boolean {
+  const t = (globalThis as any).tap;
+  return !!t && typeof t.login === 'function';
 }
 
 export function resolveServerUrls(): ServerUrls {
@@ -47,8 +56,18 @@ export function resolveServerUrls(): ServerUrls {
     if (u) return u;
   }
 
+  // TapTap 上架包由构建脚本注入的服务器地址（window.__SURVIVE90_ONLINE_SERVER__）
+  const injected = (globalThis as any).__SURVIVE90_ONLINE_SERVER__;
+  if (typeof injected === 'string' && injected.trim()) {
+    const u = normalizeCustom(injected);
+    if (u) return u;
+  }
+
   const custom = normalizeCustom(ONLINE_SERVER);
   if (custom) return custom;
+
+  // TapTap H5 容器里页面与游戏包都托管在 TapTap 的域名下，同源地址并不是我们的后端，不能自动推导
+  if (isTapContainer()) return { wsUrl: '', httpBase: '' };
 
   try {
     const loc = (globalThis as any).location;
