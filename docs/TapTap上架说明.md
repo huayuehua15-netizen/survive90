@@ -128,3 +128,22 @@ TapTap H5 容器里 WebSocket / fetch 可用，但后端必须是公网可达的
 - 未接 TapTap 云存档 / 排行榜 / 成就，未接 TapTap 激励视频（需广告位 ID）。
 - 未做 Tap 小游戏（`mini_app`，`game.json` VM 运行时）形态；如果以后要那种形态，需要官方转换插件与另一套适配。
 - 联机、1v1 在线、排行榜依赖公网 `wss` 后端，默认离线包不包含。
+
+## 11. 常见问题
+
+### 11.1 「类幸存者」玩法很常见，会不会算抄袭？
+
+- 玩法规则本身通常不受著作权保护（思想—表达二分法：自动开火、捡经验升级、三选一这类基础规则属于思想）；受保护的是**表达**：代码、美术、音乐、文案、具体界面、角色与名称等。「换皮」纠纷在司法实践中更常按反不正当竞争法评估（是否超过合理模仿限度、是否违背诚信与商业道德）。
+  - 参考：辽宁省阜新市中级人民法院《游戏规则类似，是否构成著作权侵权？》（`https://fx.lncourt.gov.cn/article/detail/2026/02/id/9195027.shtml`）；最高人民法院知识产权法庭 2024 年典型案例专家点评（`https://ipc.court.gov.cn/zh-cn/news/view-4211.html`）。
+- TapTap 侧：《TapTap 游戏审核规范细则》禁止侵害他人著作权 / 商标权，不收录破解、盗版、未授权素材；《游戏限流原因解读》把「抄袭、换皮」定义为反编译、直接搬运代码 / 美术 / 文案 / 数值结构或使用未授权 IP，并建议保留原创过程证据；同时「热门品类高度同质化」会影响分发权重，平台鼓励差异化。
+  - 参考：`https://developer.taptap.cn/docs/en/store/release/publish/agree/`、`https://developer.taptap.cn/docs/en/store/operation/traffic-limitation/`。
+- 本项目的实际情况：全部美术由 `tools/gen-sprites.mjs` 程序化生成、音效由 `tools/gen-audio.py` 合成，没有第三方素材；代码原创；游戏名「90 秒生存」、界面与 1v1 决斗规则为自研。风险低。
+- 建议：① 名称、图标、宣传语不蹭他人游戏名 / 商标（不用「吸血鬼幸存者」「Vampire Survivors」「弹壳特攻队」等，不写「XX 同款 / 复刻」）；② 保留 git 历史与生成脚本作为原创证据；③ 宣传突出差异点（90 秒限时评分、双人合作救援、1v1 三局两胜、融合配方、取舍卡）；④ 以后若加入外包美术、音乐或字体，先确认授权（开源字体注意许可证）。
+
+### 11.2 要不要接 TapTap 登录？是不是「免安装在线玩」？
+
+- **形态**：我们走的就是 TapTap 的 H5 游戏轨道——在 TapTap 客户端（Android / iOS / PC）里点开即玩、免安装、在线加载；上传时 `package_type = h5`。
+- **登录**：发布手册中 H5 轨道上传前只强制询问「云存档 / 排行榜 / 成就」，TapTap 登录属于按需能力（「可按形态按需推荐（如 APK 端）」）。本游戏没有账号体系、没有云存档、没有平台排行榜 / 成就、没有内购，所以当前包**不调用** `tap.login`（仅用 `typeof tap.login === 'function'` 判断是否在 TapTap 容器内）。
+- **什么时候要接**：如果要接平台的云存档 / 排行榜 / 成就（上传时平台会问），就需要 TapTap 登录——客户端 `tap.login` 拿 `code`，服务端用 AppSecret 调 code2Session 换 `openid` / `session_key`（AppSecret 只能放服务端，不能进客户端），届时需要一个后端。
+- **以后要接的改动量**：客户端在 `Platform.ts` 增加 `login()`，后端加一个用 code 换会话的接口；需要你的 AppID / AppSecret 与公网后端。
+- 参考：`https://developer.taptap.cn/docs/create/services.md`（平台能力矩阵）、`https://developer.taptap.cn/minigameapidoc/dev/api/open-api/login/tap.login/`。
