@@ -153,9 +153,10 @@ npm run preview        # http://127.0.0.1:5173，自动拉起联机后端（8787
 | `npm run sprites` | 重新生成 43 张精灵（程序化 SDF + 后处理） |
 | `npm run audio` | 重新生成音效 |
 | `npm run build:server` | 打包 `server/dist/server.mjs` |
+| `npm run patch:web` | 给 `build/web-mobile` 与 `static/web-mobile` 注入标题「末刻 · LAST TICK」与 favicon（公网部署后执行） |
 | `npm run build:taptap` | 构建 TapTap 上架包（H5 游戏）：`build/taptap-h5/` + `build/taptap-h5.zip`；加 `-- --server wss://域名` 注入联机后端 |
 
-重新构建 H5（Cocos CLI 成功时退出码是 **36**）：
+重新构建 H5（Cocos CLI 成功时退出码是 **36**），随后同步到 `static/web-mobile` 并执行 `npm run patch:web`：
 
 ```bash
 "C:/Cocos/Creator/3.8.8/CocosCreator.exe" --project "<项目路径>" \
