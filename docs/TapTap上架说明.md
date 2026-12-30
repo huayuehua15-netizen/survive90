@@ -120,6 +120,7 @@ TapTap H5 容器里 WebSocket / fetch 可用，但后端必须是公网可达的
 - `node tools/build-taptap.mjs` 退出码 0：`build/taptap-h5` 191 个文件 7.12 MB，`build/taptap-h5.zip` 2.41 MB；ZIP 内 191 个文件与目录逐文件哈希一致，根目录 `taptap-h5/index.html`，标题 / `viewport-fit=cover` / 相对路径校验通过。
 - 无头浏览器模拟 TapTap 容器（Playwright，390×844，注入 mock `tap`，胶囊底部 64px）：启动无报错；存储写入 tap（`localStorage` 为空）；主菜单底部显示「联机服务器：未配置（离线版）」；对局 HUD 顶栏整体下移，顶部 0–64px 留空；倒下后结算显示「免费复活」与「离线模式 · 仅保存本地」，点击后 0.45 秒内回到对局（未走 1.2 秒占位广告，未调用激励视频）。
 - `--server` 注入后 `index.html` 出现 `window.__SURVIVE90_ONLINE_SERVER__`；重新完整构建后恢复为离线包。
+- 截图：`docs/verify-2026-12-30/taptap-01-menu.png`（主菜单）、`taptap-02-play.png`（HUD 顶栏下移，顶部 64px 留空）、`taptap-03-over.png`（免费复活 + 离线模式提示）。
 
 ## 10. 未覆盖与风险
 
