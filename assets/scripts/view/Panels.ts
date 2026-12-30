@@ -7,6 +7,7 @@ import { COLOR, RARITY_COLOR, RARITY_NAME } from './theme';
 import { CARD_RECTS, MENU, OVER, OVER_HOME_RECT, OVER_RETRY_RECT, REROLL_RECT } from './uiLayout';
 import type { Rect } from './uiLayout';
 import { attachAmbient } from './Ambient';
+import { MenuScreen } from './MenuScreen';
 
 export interface PanelHooks {
   onStart: () => void;
@@ -75,12 +76,7 @@ export class Panels {
   private visH: number;
   private hooks: PanelHooks;
 
-  private menu: Node;
-  private menuBest: Label;
-  private menuNick: Label;
-  private menuServer: Label;
-  private menuMuteBtn: ButtonRefs;
-  private menuGlowOp: UIOpacity;
+  private menuScreen: MenuScreen;
   private pick: Node;
   private pickTitle: Label;
   private pickSub: Label;
@@ -112,55 +108,16 @@ export class Panels {
     this.hooks = hooks;
     this.root = uiNode('panels', parent);
 
-    this.menu = this.makeMask('menu', COLOR.accent);
-    // 顶部小标签：给标题区一个「游戏名片」的层次
-    pillNode(this.menu, 'tag', 310, 44, 'LAST TICK · 肉鸽生存', 20, COLOR.accent, '#0e1a38', COLOR.accent).node.parent!.setPosition(0, 436, 0);
-    const title = labelNode('title', this.menu, '末刻', 92, COLOR.text, { bold: true, width: 620 });
-    title.node.setPosition(0, 338, 0);
-    const outline = title.node.addComponent(LabelOutline);
-    outline.color = hexColor('#0a1838');
-    outline.width = 5;
-    // 霓虹呼吸光：accent 色的标题副本垫在主标题后面，透明度循环呼吸
-    const glow = labelNode('titleGlow', this.menu, '末刻', 92, COLOR.accent, { bold: true, width: 620 });
-    glow.node.setPosition(0, 338, 0);
-    glow.node.setSiblingIndex(title.node.getSiblingIndex());
-    this.menuGlowOp = glow.node.addComponent(UIOpacity);
-    this.menuGlowOp.opacity = 130;
-    tween(this.menuGlowOp).repeatForever(tween(this.menuGlowOp).to(1.2, { opacity: 70 }).to(1.2, { opacity: 150 })).start();
-    // 标题下装饰：光晕 + 主亮条 + 两侧细线
-    const deco = graphicsNode('deco', this.menu);
-    deco.fillColor = hexColor(COLOR.accent, 0.14);
-    deco.roundRect(-170, 252, 340, 40, 20);
-    deco.fill();
-    roundRect(deco, 0, 272, 140, 8, 4, hexColor(COLOR.accent));
-    deco.fillColor = hexColor(COLOR.accent, 0.5);
-    deco.rect(-290, 271, 130, 2);
-    deco.fill();
-    deco.rect(160, 271, 130, 2);
-    deco.fill();
-    const sub = labelNode('sub', this.menu, '活下来，一个人或两个人', 28, COLOR.dim, { width: 600 });
-    sub.node.setPosition(0, 220, 0);
-    // 最高分胶囊
-    this.menuBest = pillNode(this.menu, 'best', 320, 48, '最高分 0', 30, COLOR.gold, '#1a1530', COLOR.goldDeep);
-    this.menuBest.node.parent!.setPosition(0, 172, 0);
-    // 昵称胶囊 + 换一个
-    this.menuNick = pillNode(this.menu, 'nickPill', 300, 50, '幸存者', 24, COLOR.text, '#0f1a38', COLOR.line, false);
-    this.menuNick.node.parent!.setPosition(-52, 122, 0);
-    buttonNode(this.menu, 'nickReroll', MENU.nickReroll, '换一个', 22, COLOR.panel, COLOR.text, () => hooks.onRerollName(), COLOR.line);
-
-    this.menuButton('soloBtn', MENU.solo, '单人 90 秒', '活满 90 秒即通关', 38, COLOR.accent, '#06101f', () => hooks.onStart());
-    this.menuButton('endlessBtn', MENU.endless, '无尽模式', '不限时 · 难度持续爬升', 38, '#ff7a45', '#2a0d04', () => hooks.onStartEndless());
-    this.menuButton('duelBtn', MENU.duel, '1v1 决斗', '三局两胜 · 单屏对射', 38, COLOR.danger, '#2a0612', () => hooks.onStartDuel());
-    this.menuButton('coopBtn', MENU.coop, '双人联机', '好友房 / 快速匹配 · 倒地救援', 38, COLOR.gold, '#1d1500', () => hooks.onStartCoop());
-    buttonNode(this.menu, 'rankBtn', MENU.rank, '排行榜', 30, COLOR.panel, COLOR.text, () => hooks.onRank(), COLOR.line);
-    this.menuMuteBtn = buttonNode(this.menu, 'muteBtn', MENU.mute, '音效：开', 28, COLOR.panel, COLOR.text, () => hooks.onToggleMute(), COLOR.line);
-
-    const hint1 = labelNode('hint1', this.menu, '按住屏幕拖动移动，武器自动开火', 24, COLOR.dim, { width: 640 });
-    hint1.node.setPosition(0, -356, 0);
-    const hint2 = labelNode('hint2', this.menu, '双人合作倒地可救起 · 1v1 决斗先赢 2 回合', 22, COLOR.dim, { width: 660 });
-    hint2.node.setPosition(0, -392, 0);
-    this.menuServer = pillNode(this.menu, 'serverPill', 540, 44, '', 19, COLOR.dim, '#0d1730', COLOR.line, false);
-    this.menuServer.node.parent!.setPosition(0, -440, 0);
+    this.menuScreen = new MenuScreen(this.root, visW, visH, frames, {
+      onStart: () => hooks.onStart(),
+      onStartEndless: () => hooks.onStartEndless(),
+      onStartDuel: () => hooks.onStartDuel(),
+      onStartCoop: () => hooks.onStartCoop(),
+      onRank: () => hooks.onRank(),
+      onToggleMute: () => hooks.onToggleMute(),
+      onRerollName: () => hooks.onRerollName(),
+    });
+    this.menuScreen.setActive(false);
 
     this.pick = this.makeMask('pick', COLOR.accent, 1);
     this.pickTitle = labelNode('pickTitle', this.pick, '升级！', 68, COLOR.text, { bold: true, width: 500 });
@@ -262,19 +219,6 @@ export class Panels {
     return node;
   }
 
-  // 主菜单大按钮：主标题 + 副标题两行，比单行按钮更有层次
-  private menuButton(name: string, r: Rect, text: string, subText: string, fontSize: number, fillHex: string, textHex: string, onTap: () => void): ButtonRefs {
-    const b = buttonNode(this.menu, name, r, text, fontSize, fillHex, textHex, onTap);
-    b.label.node.setPosition(0, 12, 0);
-    const sub = labelNode('sub', b.node, subText, 19, textHex, { width: r.w - 48 });
-    sub.color = hexColor(textHex, 0.78);
-    sub.node.setPosition(0, -22, 0);
-    // 左侧竖向高光条：给一排模式按钮一个统一的视觉锚点
-    const bar = graphicsNode('accentBar', b.node);
-    roundRect(bar, -r.w / 2 + 20, 0, 5, r.h - 30, 2.5, hexColor('#ffffff', 0.22));
-    return b;
-  }
-
   private makeCard(index: number): CardRefs {
     const r = CARD_RECTS[index];
     const node = uiNode('card' + index, this.pick, r.w, r.h);
@@ -308,7 +252,7 @@ export class Panels {
   }
 
   hideAll(): void {
-    this.menu.active = false;
+    this.menuScreen.setActive(false);
     this.pick.active = false;
     this.over.active = false;
   }
@@ -332,22 +276,17 @@ export class Panels {
   }
 
   refreshMenuChrome(best: number, name: string, muted: boolean, serverText = ''): void {
-    this.menuBest.string = '最高分 ' + best;
-    this.menuNick.string = name;
-    this.menuMuteBtn.label.string = muted ? '音效：关' : '音效：开';
-    setButtonVisual(this.menuMuteBtn, muted ? '#182036' : COLOR.panel, muted ? COLOR.dim : COLOR.text, COLOR.line);
-    this.menuServer.string = serverText;
+    this.menuScreen.refresh(best, name, muted, serverText);
   }
 
   showMenu(best: number, name = '', muted = false, serverText = ''): void {
     this.hideAll();
     this.refreshMenuChrome(best, name, muted, serverText);
-    this.playEnter(this.menu.children.slice());
-    this.menu.active = true;
+    this.menuScreen.setActive(true);
   }
 
   get showingMenu(): boolean {
-    return this.menu.active;
+    return this.menuScreen.active;
   }
 
   showPick(choices: UpgradeOption[], level: number, rerolls: number, subText?: string, slots: PickSlotView[] = [], maxSlots = 10): void {

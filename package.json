@@ -12,6 +12,7 @@
     "audio": "python tools/gen-audio.py",
     "server": "node tools/build-server.mjs && node server/dist/server.mjs",
     "build:server": "node tools/build-server.mjs",
+    "patch:web": "node tools/patch-web.mjs",
     "build:taptap": "node tools/build-taptap.mjs",
     "preview": "node tools/serve.mjs",
     "preview:canvas": "node tools/serve.mjs --canvas",

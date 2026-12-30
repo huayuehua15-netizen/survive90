@@ -1,4 +1,4 @@
-import { Color, Graphics, Label, LabelOutline, Node, Sprite, SpriteFrame, UIOpacity, UITransform } from 'cc';
+import { Color, Graphics, Label, LabelOutline, Node, Sprite, SpriteFrame, tween, Tween, UIOpacity, UITransform, Vec3 } from 'cc';
 import { BOMBER, CHARGER, ENEMIES, EVENTS, getBlades } from '../core/index';
 import type { Sim, SimEvent } from '../core/index';
 import { hexColor, labelNode, spriteNode, uiNode } from './kit';
@@ -121,6 +121,9 @@ export class WorldView {
   private zapLayer: Node;
   private zapFree: Node[] = [];
   private zaps: ZapFx[] = [];
+  private floatLayer: Node;
+  private floatPool: Label[] = [];
+  private floatActive = 0;
   private pvs: PlayerVisual[] = [];
   private t = 0;
   private shakeT = 0;
@@ -157,6 +160,8 @@ export class WorldView {
     this.zapLayer = this.layer('zaps');
     this.fx = new SpritePool(this.layer('fx'));
     this.rings = new SpritePool(this.layer('rings'));
+    // 伤害飘字层：数字要盖在敌人与特效之上、决斗记分板之下
+    this.floatLayer = this.layer('floats');
     // 决斗：双方头顶血条（画在最上层）
     this.duelG = uiNode('duelBars', this.cam).addComponent(Graphics);
 
@@ -294,7 +299,43 @@ export class WorldView {
         this.shakeT = 0.24;
         this.shakeAmp = 8;
         break;
+      case 'hit':
+        // 打出的每一跳都有数字反馈：暴击更大更金
+        this.spawnFloatText(ev.x, ev.y, String(ev.amount), ev.crit ? COLOR.gold : '#eef4ff', ev.crit);
+        break;
     }
+  }
+
+  private spawnFloatText(x: number, y: number, text: string, hex: string, big = false): void {
+    // 高射速下 hit 事件很密：并发飘字封顶，避免数字糊成一团
+    if (this.floatActive >= 30) return;
+    let label = this.floatPool.pop();
+    if (!label) {
+      label = labelNode('dmgFloat', this.floatLayer, '', 24, hex, { bold: true, width: 140 });
+      const outline = label.node.addComponent(LabelOutline);
+      outline.color = hexColor('#05102a');
+      outline.width = 4;
+      label.node.addComponent(UIOpacity);
+    }
+    label.string = text;
+    label.color = hexColor(hex);
+    label.fontSize = big ? 32 : 24;
+    label.lineHeight = big ? 42 : 32;
+    const node = label.node;
+    const op = node.getComponent(UIOpacity)!;
+    Tween.stopAllByTarget(node);
+    Tween.stopAllByTarget(op);
+    node.active = true;
+    node.setScale(big ? 1.25 : 1, big ? 1.25 : 1, 1);
+    node.setPosition(x + (Math.random() * 22 - 11), y + 14, 0);
+    op.opacity = 255;
+    this.floatActive++;
+    tween(node).by(0.5, { position: new Vec3(0, 52, 0) }, { easing: 'sineOut' }).start();
+    tween(op).delay(0.16).to(0.34, { opacity: 0 }).call(() => {
+      node.active = false;
+      this.floatActive--;
+      this.floatPool.push(label!);
+    }).start();
   }
 
   ring(x: number, y: number, r0: number, r1: number, life: number, color: string): void {
@@ -511,6 +552,11 @@ export class WorldView {
       else if (e.kind === 'bomber' && e.state === 1) spr.color = tint('#ffd0d0');
       else if (e.kind === 'charger' && e.state === 1) spr.color = tint('#ffd9a0');
       else spr.color = tint('#ffffff');
+      // 受击白热闪：命中瞬间在敌人身上叠一层高亮光斑，打击感更实
+      if (e.flash > 0 && f.glow) {
+        const fl = this.enemies.next(f.glow, def.size * 1.6, def.size * 1.6, e.x, e.y);
+        fl.getComponent(UIOpacity)!.opacity = Math.round((e.flash / 0.09) * 190);
+      }
     }
     this.enemies.end();
 

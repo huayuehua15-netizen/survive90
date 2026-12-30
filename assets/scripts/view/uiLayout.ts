@@ -13,13 +13,14 @@ export function hitRect(px: number, py: number, r: Rect): boolean {
 }
 
 export const MENU = {
-  solo: { x: 0, y: 46, w: 360, h: 76 } as Rect,
-  endless: { x: 0, y: -38, w: 360, h: 76 } as Rect,
-  duel: { x: 0, y: -122, w: 360, h: 76 } as Rect,
-  coop: { x: 0, y: -206, w: 360, h: 76 } as Rect,
-  rank: { x: -104, y: -294, w: 192, h: 68 } as Rect,
-  mute: { x: 104, y: -294, w: 192, h: 68 } as Rect,
-  nickReroll: { x: 218, y: 128, w: 136, h: 56 } as Rect,
+  solo: { x: 0, y: -40, w: 580, h: 136 } as Rect,
+  endless: { x: 0, y: -180, w: 580, h: 108 } as Rect,
+  duel: { x: 0, y: -304, w: 580, h: 108 } as Rect,
+  coop: { x: 0, y: -428, w: 580, h: 108 } as Rect,
+  rank: { x: -151, y: -538, w: 278, h: 56 } as Rect,
+  mute: { x: 151, y: -538, w: 278, h: 56 } as Rect,
+  // 全局坐标（与 MenuScreen 中 infoCard 中心 y=156 内的局部 (222, -16) 一致）
+  nickReroll: { x: 208, y: 140, w: 100, h: 38 } as Rect,
 };
 
 export const ROOM = {
