@@ -40,6 +40,7 @@ export class Hud {
   private alertLife = 0;
   private hint: Label;
   private hintOp: UIOpacity;
+  private timeT = 0;
   private flashT = 0;
   private flashCol = COLOR.danger;
   private flashDrawn = false;
@@ -176,6 +177,7 @@ export class Hud {
     this.lastLv = -1;
     this.lastShield = '?';
     this.lastMateKey = '';
+    this.timeT = 0;
     this.alertLife = 0;
     this.alertOp.opacity = 0;
     this.alertLabel.string = '';
@@ -260,7 +262,15 @@ export class Hud {
     if (clockText !== this.timer.string) {
       this.lastSec = left;
       this.timer.string = clockText;
-      this.timer.color = hexColor(sim.endless ? COLOR.accent : left <= 10 ? COLOR.gold : COLOR.text);
+      this.timer.color = hexColor(sim.endless ? COLOR.accent : left <= 10 ? COLOR.danger : COLOR.text);
+    }
+    // 最后 10 秒：计时数字脉动放大，配合变红提示「只剩最后一刻」
+    if (!sim.endless && left > 0 && left <= 10) {
+      this.timeT += dt;
+      const s = 1 + 0.07 * Math.max(0, Math.sin(this.timeT * 9));
+      this.timer.node.setScale(s, s, 1);
+    } else if (this.timer.node.scale.x !== 1) {
+      this.timer.node.setScale(1, 1, 1);
     }
 
     const sc = sim.liveScore;
@@ -434,6 +444,12 @@ export class Hud {
     g.clear();
     roundRect(g, HP_CX, cy, 214, 26, 13, hexColor('#0a1430', 0.96), hexColor('#3a4f86', 0.9), 2);
     const k = Math.max(0, Math.min(1, pct));
+    // 濒危警示：血量低于 1/4 时血条外圈泛红光
+    if (k > 0 && k <= 0.25) {
+      g.fillColor = hexColor(COLOR.hpLow, 0.16);
+      g.circle(HP_CX, cy, 40);
+      g.fill();
+    }
     if (k > 0) {
       const w = Math.max(18, 204 * k);
       const col = k > 0.5 ? COLOR.hp : k > 0.25 ? COLOR.gold : COLOR.hpLow;

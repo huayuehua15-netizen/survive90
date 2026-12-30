@@ -1,4 +1,4 @@
-import { EventTouch, Graphics, Label, LabelOutline, Node, Sprite } from 'cc';
+import { EventTouch, Graphics, Label, LabelOutline, Node, Sprite, tween, Tween, UIOpacity, Vec3 } from 'cc';
 import type { RunSummary, UpgradeOption } from '../core/index';
 import { buttonNode, drawBackdrop, drawButtonBg, drawPanel, graphicsNode, hexColor, labelNode, pillNode, roundRect, setButtonVisual, shade, spriteNode, strokeRound, uiNode } from './kit';
 import type { ButtonRefs } from './kit';
@@ -80,6 +80,7 @@ export class Panels {
   private menuNick: Label;
   private menuServer: Label;
   private menuMuteBtn: ButtonRefs;
+  private menuGlowOp: UIOpacity;
   private pick: Node;
   private pickTitle: Label;
   private pickSub: Label;
@@ -98,6 +99,7 @@ export class Panels {
   private overLabels: Label[] = [];
   private overVals: Label[] = [];
   private overBest: Label;
+  private overCard: Node;
   private overReviveBtn: ButtonRefs;
   private overRetryBtn: ButtonRefs;
   private overHomeBtn: ButtonRefs;
@@ -118,6 +120,13 @@ export class Panels {
     const outline = title.node.addComponent(LabelOutline);
     outline.color = hexColor('#0a1838');
     outline.width = 5;
+    // 霓虹呼吸光：accent 色的标题副本垫在主标题后面，透明度循环呼吸
+    const glow = labelNode('titleGlow', this.menu, '末刻', 92, COLOR.accent, { bold: true, width: 620 });
+    glow.node.setPosition(0, 338, 0);
+    glow.node.setSiblingIndex(title.node.getSiblingIndex());
+    this.menuGlowOp = glow.node.addComponent(UIOpacity);
+    this.menuGlowOp.opacity = 130;
+    tween(this.menuGlowOp).repeatForever(tween(this.menuGlowOp).to(1.2, { opacity: 70 }).to(1.2, { opacity: 150 })).start();
     // 标题下装饰：光晕 + 主亮条 + 两侧细线
     const deco = graphicsNode('deco', this.menu);
     deco.fillColor = hexColor(COLOR.accent, 0.14);
@@ -212,6 +221,7 @@ export class Panels {
 
     const card = uiNode('breakdown', this.over, 560, 248);
     card.setPosition(0, -72, 0);
+    this.overCard = card;
     const cardBg = card.addComponent(Graphics);
     drawPanel(cardBg, 560, 248, { r: 24, alpha: 0.96, accent: COLOR.accent });
     // 行分隔线
@@ -259,6 +269,9 @@ export class Panels {
     const sub = labelNode('sub', b.node, subText, 19, textHex, { width: r.w - 48 });
     sub.color = hexColor(textHex, 0.78);
     sub.node.setPosition(0, -22, 0);
+    // 左侧竖向高光条：给一排模式按钮一个统一的视觉锚点
+    const bar = graphicsNode('accentBar', b.node);
+    roundRect(bar, -r.w / 2 + 20, 0, 5, r.h - 30, 2.5, hexColor('#ffffff', 0.22));
     return b;
   }
 
@@ -300,6 +313,24 @@ export class Panels {
     this.over.active = false;
   }
 
+  // 入场动画：内容元素依次上滑淡入（跳过 titleGlow，它有自己的呼吸循环）
+  private playEnter(items: Node[], dur = 0.28, stagger = 0.04): void {
+    let idx = 0;
+    for (const n of items) {
+      if (!n || !n.active || n.name === 'titleGlow') continue;
+      const op = n.getComponent(UIOpacity) ?? n.addComponent(UIOpacity);
+      Tween.stopAllByTarget(op);
+      Tween.stopAllByTarget(n);
+      op.opacity = 0;
+      const ox = n.position.x;
+      const oy = n.position.y;
+      n.setPosition(ox, oy + 26, 0);
+      tween(op).delay(idx * stagger).to(dur, { opacity: 255 }).start();
+      tween(n).delay(idx * stagger).to(dur, { position: new Vec3(ox, oy, 0) }, { easing: 'backOut' }).start();
+      idx++;
+    }
+  }
+
   refreshMenuChrome(best: number, name: string, muted: boolean, serverText = ''): void {
     this.menuBest.string = '最高分 ' + best;
     this.menuNick.string = name;
@@ -311,6 +342,7 @@ export class Panels {
   showMenu(best: number, name = '', muted = false, serverText = ''): void {
     this.hideAll();
     this.refreshMenuChrome(best, name, muted, serverText);
+    this.playEnter(this.menu.children.slice());
     this.menu.active = true;
   }
 
@@ -400,6 +432,13 @@ export class Panels {
       strokeRound(g, -222, 0, 116, 116, 58, rar, 3, 0.9);
       strokeRound(g, -222, 0, 100, 100, 50, COLOR.gloss, 1, 0.08);
     }
+    this.playEnter([
+      this.pickTitle.node,
+      this.pickSub.node,
+      ...this.cards.filter((c, i) => !!choices[i]).map((c) => c.node),
+      this.slotStrip,
+      this.rerollBtn,
+    ], 0.26, 0.05);
     this.pick.active = true;
   }
 
@@ -435,7 +474,16 @@ export class Panels {
       : sum.victory
         ? (coop ? '你们一起活过了 90 秒' : '你活过了 90 秒')
         : (coop ? '队伍坚持了 ' + sum.time.toFixed(1) + ' 秒' : '坚持了 ' + sum.time.toFixed(1) + ' 秒'));
-    this.overScore.string = extra.bigScore ?? String(sum.score);
+    if (extra.bigScore) {
+      this.overScore.string = extra.bigScore;
+    } else {
+      // 分数滚动：从 0 数到最终分，结算更有「结算感」
+      const target = sum.score;
+      const proxy = { v: 0 };
+      Tween.stopAllByTarget(proxy);
+      this.overScore.string = '0';
+      tween(proxy).to(0.7, { v: target }, { onUpdate: () => { this.overScore.string = String(Math.round(proxy.v)); } }).start();
+    }
     this.overNew.node.active = isNew;
     this.overNew.string = isNew ? '新纪录！' : '';
     this.overTeam.string = extra.coopLine || '';
@@ -481,6 +529,23 @@ export class Panels {
     const homeRect = OVER_HOME_RECT(canRevive);
     this.overHomeBtn.node.setPosition(homeRect.x, homeRect.y, 0);
     drawButtonBg(this.overHomeBtn.bg, homeRect.w, homeRect.h, COLOR.panel, COLOR.line);
+    // 新纪录徽标呼吸
+    if (isNew) {
+      const op = this.overNew.node.getComponent(UIOpacity) ?? this.overNew.node.addComponent(UIOpacity);
+      Tween.stopAllByTarget(op);
+      op.opacity = 255;
+      tween(op).repeatForever(tween(op).to(0.5, { opacity: 110 }).to(0.5, { opacity: 255 })).start();
+    }
+    this.playEnter([
+      this.overTitle.node,
+      this.overSub.node,
+      this.overScore.node,
+      this.overCard,
+      this.overBest.node,
+      this.overRetryBtn.node,
+      this.overHomeBtn.node,
+      this.overReviveBtn.node,
+    ]);
     this.over.active = true;
   }
 
