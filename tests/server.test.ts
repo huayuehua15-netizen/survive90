@@ -733,6 +733,8 @@ test('1v1 决斗结算：over 带 duel 模式与三局两胜结果，败者 vict
     const overB = await B.waitType('over', undefined, 8000);
     assert.equal(over.mode, 'duel');
     assert.equal(overB.mode, 'duel');
+    assert.deepEqual(over.duelScore, [2, 0]);
+    assert.deepEqual(overB.duelScore, [2, 0]);
     assert.equal(over.rank, 0, '决斗不计名次');
     assert.equal(over.summary.mode, 'duel');
     assert.equal(over.players[0].victory, true);

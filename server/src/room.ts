@@ -704,13 +704,16 @@ export class Room {
       players,
       rank,
       mode: this.duel ? 'duel' : summary.mode === 'endless' ? 'endless' : 'coop',
+      // 决斗比分以结算包为准：客户端此时可能还没套用最后一帧快照
+      ...(this.duel ? { duelScore: [this.sim.score[0], this.sim.score[1]] as [number, number] } : {}),
     };
     this.lastOverPayload = payload;
+    // 先把终局快照发出去，再发结算包，客户端回放状态与结算面板保持一致
+    this.broadcastSnapshots();
     for (const s of this.slots) {
       if (s.peer && s.peer.open) s.peer.sendJson(payload);
     }
     this.broadcastRoomSafe();
-    this.broadcastSnapshots();
   }
 
   private resetToBot(s: SlotState): void {

@@ -368,6 +368,7 @@ export class GameRoot extends Component {
     this.state = 'menu';
     this.online = false;
     this.mode = 'solo';
+    this.duelMode = false;
     this.bootResuming = false;
     this.pendingOnlinePlay = false;
     this.waitingChoice = false;
@@ -668,7 +669,8 @@ export class GameRoot extends Component {
     if (msg.mode === 'duel') {
       const me = this.net.you;
       const his = me === 0 ? 1 : 0;
-      const score = this.renderSim?.score ?? [0, 0];
+      // 以结算包里的最终比分为准（renderSim 走插值，可能还停在倒数第二帧）
+      const score = msg.duelScore ?? this.renderSim?.score ?? [0, 0];
       const myScore = me === 0 ? score[0] : score[1];
       const hisScore = me === 0 ? score[1] : score[0];
       won = sum.victory === (me === 0);
@@ -907,12 +909,10 @@ export class GameRoot extends Component {
     const sim = this.sim!;
     sim.setMove(this.moveX, this.moveY, 0);
     if (sim.duel) {
-      // 对手 AI：自动走位；轮到它选卡时直接按优先级选掉
+      // 对手 AI：自动走位
       const v = computeSteer(sim, 1);
       sim.setMove(v.mx, v.my, 1);
-      while (sim.phase === 'levelup' && sim.pendingFor(1) > 0) {
-        if (!sim.choose(pickAutopilotChoice(sim.choicesFor(1)), 1)) sim.autoPick(1);
-      }
+      this.resolveDuelAiPicks();
     }
     this.acc += d;
     const step = 1 / 60;
@@ -925,6 +925,8 @@ export class GameRoot extends Component {
     }
     if (this.acc > step) this.acc = 0;
     if (sim.phase === 'levelup') {
+      // 这一帧里对手也可能刚升级：先把它的卡选掉，剩下的才是玩家自己的卡
+      this.resolveDuelAiPicks();
       this.toSoloPick();
       return;
     }
@@ -954,11 +956,26 @@ export class GameRoot extends Component {
 
   private toSoloPick(): void {
     if (!this.sim) return;
+    const sim = this.sim;
+    // 只有对手升级（玩家自己没有待选卡）时不要弹空面板，直接继续对局
+    if (sim.phase !== 'levelup' || sim.pendingFor(0) <= 0) {
+      this.state = 'play';
+      return;
+    }
     this.state = 'pick';
     this.releaseJoy();
-    this.panels?.showPick(this.sim.choices, this.sim.player.level, this.sim.rerolls, this.soloPickSub(), this.pickSlotsFor(this.sim.player), MAX_SLOTS);
-    this.world?.render(this.sim, 0, 0);
-    this.hud?.update(this.sim, 0, 0);
+    this.panels?.showPick(sim.choices, sim.player.level, sim.rerolls, this.soloPickSub(), this.pickSlotsFor(sim.player), MAX_SLOTS);
+    this.world?.render(sim, 0, 0);
+    this.hud?.update(sim, 0, 0);
+  }
+
+  // 人机练习：替对手 AI 按优先级选掉所有待选的卡
+  private resolveDuelAiPicks(): void {
+    const sim = this.sim;
+    if (!sim || !sim.duel) return;
+    while (sim.phase === 'levelup' && sim.pendingFor(1) > 0) {
+      if (!sim.choose(pickAutopilotChoice(sim.choicesFor(1)), 1)) sim.autoPick(1);
+    }
   }
 
   private soloPickSub(): string {
@@ -1094,12 +1111,8 @@ export class GameRoot extends Component {
     const sim = this.sim;
     if (!sim || !sim.choose(index)) return;
     sound.play('click', 0.8);
-    if (sim.duel) {
-      while (sim.phase === 'levelup' && sim.pendingFor(1) > 0) {
-        if (!sim.choose(pickAutopilotChoice(sim.choicesFor(1)), 1)) sim.autoPick(1);
-      }
-    }
-    if (sim.phase === 'levelup') {
+    this.resolveDuelAiPicks();
+    if (sim.phase === 'levelup' && sim.pendingFor(0) > 0) {
       this.panels?.showPick(sim.choices, sim.player.level, sim.rerolls, this.soloPickSub(), this.pickSlotsFor(sim.player), MAX_SLOTS);
     } else {
       this.panels?.hideAll();
@@ -1669,6 +1682,9 @@ export class GameRoot extends Component {
         if (s.phase !== 'playing' || s.roundPhase !== 'fight') return false;
         const w = loser === 0 ? 1 : 0;
         s.players[loser].invuln = 0;
+        // 绕过相位护盾，保证补刀一定生效（仅调试接口）
+        s.players[loser].passives.phase = 0;
+        s.players[loser].shieldTimer = 0;
         s.players[loser].hp = 1;
         const g = s.enemies.find((e) => e.ghost === loser);
         if (!g) return false;

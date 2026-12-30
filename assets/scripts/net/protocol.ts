@@ -64,7 +64,7 @@ export type ServerMsg =
   | { t: 'ev'; events: SimEvent[] }
   | { t: 'choices'; level: number; choices: UpgradeOption[]; pending: number; rerolls: number; waiting: boolean; mateDone: boolean }
   | { t: 'play' }
-  | { t: 'over'; summary: RunSummary; players: PlayerOverStat[]; rank: number; mode: 'coop' | 'endless' | 'duel' }
+  | { t: 'over'; summary: RunSummary; players: PlayerOverStat[]; rank: number; mode: 'coop' | 'endless' | 'duel'; duelScore?: [number, number] }
   | { t: 'left' }
   | { t: 'error'; code: string; message: string }
   | { t: 'pong'; ts: number; now: number };

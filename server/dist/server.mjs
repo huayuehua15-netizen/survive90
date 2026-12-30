@@ -3532,14 +3532,16 @@ var Room = class {
       summary,
       players,
       rank,
-      mode: this.duel ? "duel" : summary.mode === "endless" ? "endless" : "coop"
+      mode: this.duel ? "duel" : summary.mode === "endless" ? "endless" : "coop",
+      // 决斗比分以结算包为准：客户端此时可能还没套用最后一帧快照
+      ...this.duel ? { duelScore: [this.sim.score[0], this.sim.score[1]] } : {}
     };
     this.lastOverPayload = payload;
+    this.broadcastSnapshots();
     for (const s of this.slots) {
       if (s.peer && s.peer.open) s.peer.sendJson(payload);
     }
     this.broadcastRoomSafe();
-    this.broadcastSnapshots();
   }
   resetToBot(s) {
     s.token = null;

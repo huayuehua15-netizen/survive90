@@ -252,3 +252,20 @@ test('1v1 决斗：同一帧两人都升级时各自都能拿到选卡，托管�
   // 两个人都升了级，经验各自独立
   assert.ok(s.players[0].level > 1 && s.players[1].level > 1);
 });
+
+test('1v1 决斗：只有 AI 一方升级时，玩家没有待选卡、AI 自己有 3 张卡可选', () => {
+  const s = makeDuel(62);
+  onlyGhosts(s);
+  s.addXp(1000, 1);
+  assert.equal(s.phase, 'levelup');
+  assert.equal(s.pendingFor(0), 0, '玩家没有待选卡');
+  assert.equal(s.choicesFor(0).length, 0, '玩家不该拿到空卡面');
+  assert.ok(s.pendingFor(1) > 0);
+  assert.equal(s.choicesFor(1).length, 3);
+  // 替 AI 选完后直接回到对局，玩家不会被弹窗卡住
+  while (s.phase === 'levelup' && s.pendingFor(1) > 0) {
+    if (!s.choose(0, 1)) s.autoPick(1);
+  }
+  assert.equal(s.phase, 'playing');
+  assert.equal(s.pendingFor(0), 0);
+});
