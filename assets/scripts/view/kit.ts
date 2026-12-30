@@ -108,6 +108,41 @@ export function strokeRound(g: Graphics, cx: number, cy: number, w: number, h: n
   g.stroke();
 }
 
+// 机甲风切角矩形路径（右上与左下切角）：不写死圆角胶囊，给卡片更硬朗的科技轮廓
+export function traceChamfer(g: Graphics, cx: number, cy: number, w: number, h: number, cut: number): void {
+  const x0 = cx - w / 2;
+  const x1 = cx + w / 2;
+  const y0 = cy - h / 2;
+  const y1 = cy + h / 2;
+  const c = Math.min(cut, w * 0.25, h * 0.45);
+  g.moveTo(x0, y0);
+  g.lineTo(x1 - c, y0);
+  g.lineTo(x1, y0 + c);
+  g.lineTo(x1, y1);
+  g.lineTo(x0 + c, y1);
+  g.lineTo(x0, y1 - c);
+  g.close();
+}
+
+export function fillStrokeChamfer(g: Graphics, cx: number, cy: number, w: number, h: number, cut: number, fill: Color, stroke?: Color, lineW = 2): void {
+  g.fillColor = fill;
+  traceChamfer(g, cx, cy, w, h, cut);
+  g.fill();
+  if (stroke) {
+    g.lineWidth = lineW;
+    g.strokeColor = stroke;
+    traceChamfer(g, cx, cy, w, h, cut);
+    g.stroke();
+  }
+}
+
+export function strokeChamfer(g: Graphics, cx: number, cy: number, w: number, h: number, cut: number, hex: string, lineW = 2, alpha = 1): void {
+  g.lineWidth = lineW;
+  g.strokeColor = hexColor(hex, alpha);
+  traceChamfer(g, cx, cy, w, h, cut);
+  g.stroke();
+}
+
 export interface PanelOpts {
   r?: number;
   alpha?: number;
@@ -129,7 +164,13 @@ export function drawPanel(g: Graphics, w: number, h: number, opts: PanelOpts = {
     const bh = (h * k) / bands;
     roundRect(g, 0, -h / 2 + bh / 2, w, bh, r, hexColor(COLOR.panelTop, 0.17 * a));
   }
-  if (opts.gloss !== false) roundRect(g, 0, h * 0.3, w - 16, h * 0.3, r * 0.8, hexColor(COLOR.gloss, 0.045 * a));
+  if (opts.gloss !== false) {
+    // 顶部柔光：6 层高度递减的细带模拟渐变，避免单块高光矩形留下硬边「灰补丁」
+    for (let i = 0; i < 6; i++) {
+      const gh = (h * 0.42 * (6 - i)) / 6;
+      roundRect(g, 0, h / 2 - gh / 2 - 4, w - 20, gh, Math.max(8, r - 6), hexColor(COLOR.gloss, 0.008 * a));
+    }
+  }
   strokeRound(g, 0, 0, w, h, r, opts.stroke ?? COLOR.line, 2, a);
   strokeRound(g, 0, 0, w - 10, h - 10, Math.max(4, r - 5), COLOR.gloss, 1, 0.05 * a);
   if (opts.accent) drawCornerTicks(g, w, h, r, opts.accent);

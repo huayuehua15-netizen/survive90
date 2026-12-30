@@ -24,19 +24,19 @@ export const MENU = {
 };
 
 export const ROOM = {
-  create: { x: 0, y: 196, w: 460, h: 92 } as Rect,
-  createEndless: { x: 0, y: 112, w: 460, h: 70 } as Rect,
-  join: { x: 0, y: 20, w: 460, h: 88 } as Rect,
-  quick: { x: 0, y: -78, w: 460, h: 88 } as Rect,
-  invite: { x: -128, y: 172, w: 236, h: 72 } as Rect,
-  copyCode: { x: 128, y: 172, w: 236, h: 72 } as Rect,
-  ready: { x: 0, y: -126, w: 360, h: 88 } as Rect,
-  back: { x: 0, y: -280, w: 280, h: 80 } as Rect,
+  create: { x: 0, y: 106, w: 540, h: 88 } as Rect,
+  quick: { x: 0, y: 4, w: 540, h: 78 } as Rect,
+  createEndless: { x: 0, y: -88, w: 540, h: 78 } as Rect,
+  join: { x: 0, y: -180, w: 540, h: 78 } as Rect,
+  invite: { x: -130, y: 116, w: 240, h: 64 } as Rect,
+  copyCode: { x: 130, y: 116, w: 240, h: 64 } as Rect,
+  ready: { x: 0, y: -176, w: 380, h: 84 } as Rect,
+  back: { x: 0, y: -362, w: 260, h: 68 } as Rect,
 };
 
 export const ROOM_CARDS = [
-  { x: -152, y: 44, w: 290, h: 150 } as Rect,
-  { x: 152, y: 44, w: 290, h: 150 } as Rect,
+  { x: -146, y: -26, w: 276, h: 172 } as Rect,
+  { x: 146, y: -26, w: 276, h: 172 } as Rect,
 ];
 
 export const JOIN = {
@@ -78,8 +78,8 @@ export const RANK = {
   rowCount: 8,
   rowX: 0,
   rowW: 640,
-  rowH: 58,
-  rowY: (i: number) => 210 - i * 66,
+  rowH: 56,
+  rowY: (i: number) => 190 - i * 64,
 };
 
 export const CARD_RECTS: Rect[] = [

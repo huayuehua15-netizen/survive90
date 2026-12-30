@@ -538,7 +538,7 @@ export class GameRoot extends Component {
     this.netState = s;
     if (this.state === 'menu') this.refreshMenuChrome();
     else if (this.state === 'room') this.refreshOnlinePanels();
-    else if (this.state === 'play' || this.state === 'pick') {
+    else if (this.online && (this.state === 'play' || this.state === 'pick')) {
       if (s === 'reconnecting') this.hud?.setNetTag('连接中断，重连中…');
       else if (s === 'connected') {
         this.hud?.alert('已重新连接');
@@ -746,6 +746,11 @@ export class GameRoot extends Component {
   private onNetLeft(): void {
     this.room = null;
     this.pendingOnlinePlay = false;
+    // 单机对局/选卡进行中时，联机层的迟到 left 推送或断线重连超时不应打断单机局
+    if (!this.online) {
+      if (this.state === 'menu') this.refreshMenuChrome();
+      return;
+    }
     if (this.bootResuming) {
       this.bootResuming = false;
       if (this.state === 'menu') {
@@ -849,9 +854,10 @@ export class GameRoot extends Component {
     sound.unlock();
     this.releaseJoy();
     this.cancelMockAd();
-    if (this.net.room) {
+    if (this.net.room || this.net.connected) {
       this.net.leaveRoom();
       this.room = null;
+      this.net.disconnect();
     }
     this.mode = 'solo';
     this.endless = endless;
@@ -890,9 +896,10 @@ export class GameRoot extends Component {
     sound.unlock();
     this.releaseJoy();
     this.cancelMockAd();
-    if (this.net.room) {
+    if (this.net.room || this.net.connected) {
       this.net.leaveRoom();
       this.room = null;
+      this.net.disconnect();
     }
     this.mode = 'solo';
     this.endless = false;

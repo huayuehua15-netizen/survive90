@@ -1,6 +1,6 @@
-import { EventTouch, Graphics, Label, LabelOutline, Node, Sprite, tween, Tween, UIOpacity, Vec3 } from 'cc';
+import { EventTouch, Graphics, Label, LabelOutline, Node, Sprite, tween, Tween, UITransform, UIOpacity, Vec3 } from 'cc';
 import type { RunSummary, UpgradeOption } from '../core/index';
-import { buttonNode, drawBackdrop, drawButtonBg, drawPanel, graphicsNode, hexColor, labelNode, pillNode, roundRect, setButtonVisual, shade, spriteNode, strokeRound, uiNode } from './kit';
+import { buttonNode, drawBackdrop, drawButtonBg, drawPanel, fillStrokeChamfer, graphicsNode, hexColor, labelNode, pillNode, roundRect, setButtonVisual, shade, spriteNode, strokeChamfer, strokeRound, uiNode } from './kit';
 import type { ButtonRefs } from './kit';
 import type { Frames } from './frames';
 import { COLOR, RARITY_COLOR, RARITY_NAME } from './theme';
@@ -79,9 +79,11 @@ export class Panels {
   private menuScreen: MenuScreen;
   private pick: Node;
   private pickTitle: Label;
+  private pickLvNum: Label;
   private pickSub: Label;
   private pickWait: Label;
   private slotStrip: Node;
+  private slotTrayG: Graphics;
   private slotChips: { node: Node; icon: Sprite; lv: Label }[] = [];
   private rerollBtn: Node;
   private rerollLabel: Label;
@@ -96,6 +98,8 @@ export class Panels {
   private overVals: Label[] = [];
   private overBest: Label;
   private overCard: Node;
+  private overHeadG: Graphics;
+  private overBestPill: Node;
   private overReviveBtn: ButtonRefs;
   private overRetryBtn: ButtonRefs;
   private overHomeBtn: ButtonRefs;
@@ -120,31 +124,50 @@ export class Panels {
     this.menuScreen.setActive(false);
 
     this.pick = this.makeMask('pick', COLOR.accent, 1);
-    this.pickTitle = labelNode('pickTitle', this.pick, '升级！', 68, COLOR.text, { bold: true, width: 500 });
-    this.pickTitle.node.setPosition(0, 356, 0);
+    // 升级标题区：居中光环（纯背景装饰，不抢文字层级）+ 大标题 + 副标，严格在卡1顶边 236 之上
+    const lvBadge = graphicsNode('lvBadge', this.pick);
+    for (let i = 8; i >= 1; i--) {
+      lvBadge.fillColor = hexColor(COLOR.gold, 0.018);
+      lvBadge.circle(0, 374, 24 + i * 12);
+      lvBadge.fill();
+    }
+    lvBadge.lineWidth = 1.5;
+    lvBadge.strokeColor = hexColor(COLOR.gold, 0.28);
+    lvBadge.circle(0, 374, 82);
+    lvBadge.stroke();
+    // 左右对称菱形饰片 + 细线（呼应主菜单科技徽章语言，不碰卡面）
+    roundRect(lvBadge, -188, 374, 76, 2, 1, hexColor(COLOR.accent, 0.45));
+    roundRect(lvBadge, 188, 374, 76, 2, 1, hexColor(COLOR.accent, 0.45));
+
+    this.pickTitle = labelNode('pickTitle', this.pick, '升级！', 50, COLOR.text, { bold: true, width: 500 });
+    this.pickTitle.node.setPosition(0, 374, 0);
     const pickOutline = this.pickTitle.node.addComponent(LabelOutline);
     pickOutline.color = hexColor('#0a1838');
     pickOutline.width = 4;
-    this.pickSub = labelNode('pickSub', this.pick, '', 28, COLOR.dim, { width: 620 });
-    this.pickSub.node.setPosition(0, 292, 0);
+    this.pickLvNum = labelNode('lvTag', this.pick, '', 22, COLOR.gold, { bold: true, width: 620 });
+    this.pickLvNum.node.setPosition(0, 322, 0);
+    this.pickSub = labelNode('pickSub', this.pick, '', 19, '#9fb2d9', { width: 620 });
+    this.pickSub.node.setPosition(0, 290, 0);
     this.pickWait = labelNode('pickWait', this.pick, '已选好！\n等待队友选择强化…', 40, COLOR.gold, { bold: true, width: 620, wrap: true, lineHeight: 64 });
     this.pickWait.node.setPosition(0, 40, 0);
     for (let i = 0; i < 3; i++) this.cards.push(this.makeCard(i));
 
-    // 装备槽一览：选卡时能看到自己现在有什么、几级，避免盲选
-    this.slotStrip = uiNode('slotStrip', this.pick, 700, 52);
-    this.slotStrip.setPosition(0, -348, 0);
+    // 装备槽托盘：放在卡3底边(-320)与重置按钮顶边(-397)之间的间隙(y=-358, 高60)
+    this.slotStrip = uiNode('slotStrip', this.pick, 656, 60);
+    this.slotStrip.setPosition(0, -358, 0);
+    this.slotStrip.getComponent(UITransform)!.setContentSize(656, 60);
+    this.slotTrayG = graphicsNode('slotTrayBg', this.slotStrip);
+    roundRect(this.slotTrayG, 0, 0, 652, 58, 18, hexColor('#081226', 0.9), hexColor(COLOR.line, 0.6), 1.8);
     for (let i = 0; i < 10; i++) {
-      const n = uiNode('slot' + i, this.slotStrip, 48, 48);
-      n.setPosition(-261 + i * 58, 0, 0);
-      const g = n.addComponent(Graphics);
-      roundRect(g, 0, -3, 48, 48, 13, hexColor(COLOR.shadow, 0.5));
-      roundRect(g, 0, 0, 48, 48, 12, hexColor('#0e1a38', 0.98));
-      roundRect(g, 0, 10, 40, 20, 8, hexColor(COLOR.gloss, 0.05));
-      strokeRound(g, 0, 0, 48, 48, 12, COLOR.line, 2, 0.85);
-      const ic = spriteNode('ic', n, null, 38, 38);
-      const lv = labelNode('lv', n, '', 16, COLOR.gold, { bold: true, width: 46 });
-      lv.node.setPosition(0, -36, 0);
+      // 10 格底框常显，已装备的格子只在底框上叠图标与角标，不再只显示有装备的几格
+      const sx = -260 + i * 57.8;
+      roundRect(this.slotTrayG, sx, 0, 42, 42, 10, hexColor('#101f40', 0.98), hexColor(COLOR.lineSoft, 0.7), 1.5);
+      const n = uiNode('slot' + i, this.slotStrip, 42, 42);
+      n.setPosition(sx, 0, 0);
+      const ic = spriteNode('ic', n, null, 30, 30);
+      ic.setPosition(0, -2, 0);
+      const lv = labelNode('lv', n, '', 12, COLOR.gold, { bold: true, width: 30 });
+      lv.node.setPosition(12, 11, 0);
       n.active = false;
       this.slotChips.push({ node: n, icon: ic.getComponent(Sprite)!, lv });
     }
@@ -152,8 +175,8 @@ export class Panels {
     this.rerollBtn = uiNode('reroll', this.pick, REROLL_RECT.w, REROLL_RECT.h);
     this.rerollBtn.setPosition(REROLL_RECT.x, REROLL_RECT.y, 0);
     const rerollBg = this.rerollBtn.addComponent(Graphics);
-    drawButtonBg(rerollBg, REROLL_RECT.w, REROLL_RECT.h, COLOR.panel, COLOR.line, 0.95);
-    this.rerollLabel = labelNode('rerollLabel', this.rerollBtn, '', 28, COLOR.text, { bold: true, width: 280 });
+    drawButtonBg(rerollBg, REROLL_RECT.w, REROLL_RECT.h, '#1b2c54', COLOR.accent, 0.95);
+    this.rerollLabel = labelNode('rerollLabel', this.rerollBtn, '', 26, '#d9f4ff', { bold: true, width: 280 });
     tapScale(this.rerollBtn);
     this.rerollBtn.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
       e.propagationStopped = true;
@@ -162,14 +185,28 @@ export class Panels {
     });
 
     this.over = this.makeMask('over', COLOR.gold, 1);
-    this.overTitle = labelNode('overTitle', this.over, '', 76, COLOR.text, { bold: true, width: 560 });
+    // 结算面板整体外壳：把标题、分数、明细、按钮收进一块大卡片，消除「散落文字」感
+    const shell = graphicsNode('overShell', this.over);
+    drawPanel(shell, 644, 968, { r: 34, alpha: 0.94, accent: COLOR.gold });
+    this.overHeadG = graphicsNode('overHead', this.over);
+    this.overHeadG.node.setPosition(0, 444, 0);
+
+    this.overTitle = labelNode('overTitle', this.over, '', 66, COLOR.text, { bold: true, width: 560 });
     this.overTitle.node.setPosition(0, 366, 0);
     const overOutline = this.overTitle.node.addComponent(LabelOutline);
     overOutline.color = hexColor('#0a1838');
     overOutline.width = 4;
-    this.overSub = labelNode('overSub', this.over, '', 28, COLOR.dim, { width: 600 });
+    this.overSub = labelNode('overSub', this.over, '', 26, '#aebfdf', { width: 600 });
     this.overSub.node.setPosition(0, 292, 0);
+    // 大号分数后的放射金光盘衬底（静态矢量光晕）
+    const overGlow = graphicsNode('overGlow', this.over);
+    for (let i = 10; i >= 1; i--) {
+      overGlow.fillColor = hexColor(COLOR.gold, 0.012);
+      overGlow.circle(0, 204, 60 + i * 24);
+      overGlow.fill();
+    }
     this.overScore = labelNode('overScore', this.over, '0', 90, COLOR.text, { bold: true, width: 560 });
+    overGlow.node.setSiblingIndex(this.overScore.node.getSiblingIndex());
     this.overScore.node.setPosition(0, 204, 0);
     this.overNew = labelNode('overNew', this.over, '新纪录！', 32, COLOR.gold, { bold: true, width: 300 });
     this.overNew.node.setPosition(0, 122, 0);
@@ -199,8 +236,10 @@ export class Panels {
       this.overLabels.push(l);
       this.overVals.push(v);
     }
-    this.overBest = labelNode('overBest', this.over, '最高分 0', 24, COLOR.gold, { bold: true, width: 420 });
-    this.overBest.node.setPosition(0, -218, 0);
+    const bestWrap = pillNode(this.over, 'bestWrap', 440, 44, '', 21, COLOR.gold, '#101b33', COLOR.goldDeep, true);
+    bestWrap.node.parent!.setPosition(0, -232, 0);
+    this.overBestPill = bestWrap.node.parent!;
+    this.overBest = bestWrap;
 
     this.overReviveBtn = buttonNode(this.over, 'reviveBtn', OVER.revive, '看广告复活', 32, COLOR.good, '#04200f', () => hooks.onRevive());
     this.overRetryBtn = buttonNode(this.over, 'retryBtn', OVER.retryPlain, '再来一局', 40, COLOR.accent, '#06101f', () => hooks.onStart());
@@ -226,8 +265,8 @@ export class Panels {
     const bg = node.addComponent(Graphics);
     const iconNode = spriteNode('icon', node, null, 96, 96);
     iconNode.setPosition(-222, 0, 0);
-    const name = labelNode('name', node, '', 34, COLOR.text, { bold: true, width: 300, align: 'left' });
-    name.node.setPosition(-10, 52, 0);
+    const name = labelNode('name', node, '', 34, COLOR.text, { bold: true, width: 280, align: 'left' });
+    name.node.setPosition(-20, 52, 0);
     const desc = labelNode('desc', node, '', 22, COLOR.dim, { width: 450, align: 'left' });
     desc.node.setPosition(65, 6, 0);
     // 数值变化单独一行：升级后到底强多少要一眼看见
@@ -236,10 +275,11 @@ export class Panels {
     // 搭配提示：和已有装备能凑成融合武器时给一行提示
     const hint = labelNode('hint', node, '', 20, COLOR.accent, { width: 450, align: 'left' });
     hint.node.setPosition(65, -62, 0);
-    const lv = labelNode('lv', node, '', 26, COLOR.text, { bold: true, width: 116, align: 'right' });
-    lv.node.setPosition(232, 44, 0);
-    const tag = labelNode('tag', node, '', 22, COLOR.dim, { width: 116, align: 'right' });
-    tag.node.setPosition(232, 8, 0);
+    // 右上角统一右对齐到 x=290（卡右边缘 310 内收 20）：lv 与稀有度胶囊上下错开、右边缘成一条竖线
+    const lv = labelNode('lv', node, '', 22, COLOR.text, { bold: true, width: 160, align: 'right' });
+    lv.node.setPosition(210, 52, 0);
+    const tag = labelNode('tag', node, '', 21, COLOR.dim, { width: 88 });
+    tag.node.setPosition(246, 8, 0);
 
     tapScale(node);
     node.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
@@ -295,23 +335,21 @@ export class Panels {
     const count = slots.length
       ? ' · 装备 ' + slots.length + '/' + maxSlots + (slots.length >= maxSlots ? ' 已满' : '')
       : '';
-    this.pickSub.string = (subText ?? ('Lv.' + level + ' · 选择一项强化')) + count;
+    this.pickLvNum.string = 'LEVEL  ' + level;
+    this.pickSub.string = (subText ?? '选择一项强化') + count;
     this.pickWait.node.active = false;
     const showReroll = rerolls > 0 && choices.length > 0;
     this.rerollBtn.active = showReroll;
     this.rerollLabel.string = '重置选项 (' + rerolls + ')';
-    // 槽位少时按实际数量居中，不然 6 个会贴在左边
-    const gap = 58;
-    const x0 = slots.length > 1 ? -((slots.length - 1) * gap) / 2 : 0;
+    this.slotTrayG.node.parent!.active = slots.length > 0;
     for (let i = 0; i < this.slotChips.length; i++) {
       const chip = this.slotChips[i];
       const v = slots[i];
       chip.node.active = !!v;
       if (!v) continue;
-      chip.node.setPosition(x0 + i * gap, 0, 0);
       chip.icon.spriteFrame = this.frames[v.icon] ?? null;
       chip.lv.string = v.lv > 0 ? String(v.lv) : '';
-      chip.lv.color = hexColor(v.kind === 'fusion' ? COLOR.gold : COLOR.dim);
+      chip.lv.color = hexColor(v.kind === 'fusion' ? COLOR.gold : '#d6e6ff');
     }
     for (let i = 0; i < this.cards.length; i++) {
       const c = this.cards[i];
@@ -329,10 +367,10 @@ export class Panels {
         c.tag.string = '临时';
       } else if (opt.kind === 'fusion') {
         c.lv.string = '融合';
-        c.tag.string = '合成';
+        c.tag.string = RARITY_NAME[opt.rarity] ?? '合成';
       } else if (opt.kind === 'deal') {
         c.lv.string = '取舍';
-        c.tag.string = '代价';
+        c.tag.string = '高风险';
       } else {
         c.lv.string = (opt.level === 1 ? '新 ' : '') + 'Lv.' + opt.level + '/' + opt.max;
         c.tag.string = RARITY_NAME[opt.rarity];
@@ -349,27 +387,49 @@ export class Panels {
       c.hint.node.setPosition(65, opt.delta ? -62 : -30, 0);
       const g = c.bg;
       g.clear();
-      if (opt.kind === 'fusion') roundRect(g, 0, 0, 640, 192, 32, hexColor(COLOR.gold, 0.13));
-      else if (opt.kind === 'deal') roundRect(g, 0, 0, 640, 192, 32, hexColor(COLOR.danger, 0.12));
-      // 投影 + 竖直渐变底
-      roundRect(g, 0, -8, 624, 176, 28, hexColor(COLOR.shadow, 0.55));
-      roundRect(g, 0, 0, 620, 172, 24, hexColor(COLOR.cardBot, 0.98));
-      for (let k = 5; k >= 1; k--) {
-        const bh = (172 * k) / 5;
-        roundRect(g, 0, -86 + bh / 2, 620, bh, 24, hexColor(shade(COLOR.cardTop, 0.05), 0.18));
+      const isHigh = opt.kind === 'fusion' || opt.kind === 'deal' || opt.rarity !== 'common';
+      const cardBot = opt.kind === 'fusion' ? '#2b2110' : opt.kind === 'deal' ? '#2a0e1a' : opt.rarity === 'epic' ? '#24153d' : opt.rarity === 'rare' ? '#112845' : '#111d3a';
+      const cardTop = opt.kind === 'fusion' ? '#4a3815' : opt.kind === 'deal' ? '#4a1728' : opt.rarity === 'epic' ? '#43246b' : opt.rarity === 'rare' ? '#1d4774' : '#1c2d56';
+      // 外发光 + 投影 + 切角卡体（机甲卡面轮廓，区别于普通圆角原型框）
+      if (opt.kind === 'fusion' || opt.kind === 'deal') {
+        fillStrokeChamfer(g, 0, 0, 630, 180, 24, hexColor(rar, 0.12));
+      } else if (opt.rarity === 'epic') {
+        fillStrokeChamfer(g, 0, 0, 628, 178, 22, hexColor(rar, 0.11));
       }
-      // 稀有度光带 + 左色条 + 描边
-      g.fillColor = hexColor(rar, 0.13);
-      g.circle(-300, 0, 90);
+      fillStrokeChamfer(g, 0, -7, 620, 172, 22, hexColor('#040917', 0.65));
+      g.fillColor = hexColor(cardBot, 0.98);
+      fillStrokeChamfer(g, 0, 0, 620, 172, 22, hexColor(cardBot, 0.98));
+      // 顶亮底暗：6 层渐隐色带叠加（圆角内缩，落在切角轮廓内部）
+      for (let k = 0; k < 6; k++) {
+        const bh = (172 * 0.62 * (6 - k)) / 6;
+        g.fillColor = hexColor(cardTop, 0.14);
+        roundRect(g, 0, -86 + bh / 2 + 2, 596, bh, 10, hexColor(cardTop, 0.14));
+      }
+      // 左侧稀有度能量柱（比普通卡更醒目）
+      roundRect(g, -298, 0, 9, 122, 4, hexColor(rar));
+      // 图标底座：稀有度方盘 + 外发光圈 + 内环
+      fillStrokeChamfer(g, -220, 0, 114, 114, 18, hexColor('#091329', 0.96), hexColor(rar, 0.9), 2.5);
+      g.fillColor = hexColor(rar, 0.16);
+      g.circle(-220, 0, 52);
       g.fill();
-      roundRect(g, -296, 0, 12, 128, 6, hexColor(rar));
-      strokeRound(g, 0, 0, 620, 172, 24, rar, 3, 0.95);
-      // 图标底盘：深色圆 + 稀有度环 + 内高光
-      g.fillColor = hexColor('#0a1430', 0.95);
-      g.circle(-222, 0, 58);
-      g.fill();
-      strokeRound(g, -222, 0, 116, 116, 58, rar, 3, 0.9);
-      strokeRound(g, -222, 0, 100, 100, 50, COLOR.gloss, 1, 0.08);
+      strokeRound(g, -220, 0, 96, 96, 48, rar, 1.5, 0.45);
+      // 右上角稀有度色标胶囊底 + 细外框（史诗/融合/取舍用实色粗金边）
+      const tagW = opt.kind === 'weapon' || opt.kind === 'passive' ? 88 : 76;
+      const tagX = 290 - tagW / 2;
+      roundRect(g, tagX, 8, tagW, 32, 16, hexColor(rar, 0.18), hexColor(rar, 0.8), 1.5);
+      c.tag.node.getComponent(UITransform)!.setContentSize(tagW, 32);
+      c.tag.node.setPosition(tagX, 8, 0);
+      // 等级信息右对齐到与胶囊相同的右边界，放在名字同一行右侧
+      c.lv.node.getComponent(UITransform)!.setContentSize(160, 32);
+      c.lv.node.setPosition(210, 52, 0);
+      c.lv.fontSize = 22;
+      strokeChamfer(g, 0, 0, 620, 172, 22, rar, isHigh ? 3.2 : 2, isHigh ? 0.98 : 0.8);
+      // 底部右侧角标细线装饰（提升精密仪器感）
+      g.lineWidth = 2;
+      g.strokeColor = hexColor(rar, 0.5);
+      g.moveTo(210, -70);
+      g.lineTo(276, -70);
+      g.stroke();
     }
     this.playEnter([
       this.pickTitle.node,
@@ -426,8 +486,34 @@ export class Panels {
     this.overNew.node.active = isNew;
     this.overNew.string = isNew ? '新纪录！' : '';
     this.overTeam.string = extra.coopLine || '';
-    // 决斗不计分，只显示说明文字，不显示“最高分”
-    this.overBest.string = duel && extra.rankText ? extra.rankText : '最高分 ' + best + (extra.rankText ? '   ·   ' + extra.rankText : '');
+      this.overBest.node.parent!.active = !(duel && !extra.rankText);
+    this.overBest.string = duel && extra.rankText ? extra.rankText : '最高纪录 ' + best + (extra.rankText ? '   ·   ' + extra.rankText : '');
+    // 结算徽记：胜利金色翼形绶带，失败红灰心形裂纹感（矢量图形，不用 emoji）
+    const hg = this.overHeadG;
+    hg.clear();
+    const hc = sum.victory ? COLOR.gold : duel ? COLOR.danger : COLOR.accent;
+    hg.lineWidth = 2.5;
+    hg.strokeColor = hexColor(hc, 0.8);
+    hg.fillColor = hexColor(hc, 0.12);
+    hg.circle(0, 0, 24);
+    hg.fill();
+    hg.circle(0, 0, 24);
+    hg.stroke();
+    // 中心小菱形
+    hg.fillColor = hexColor(hc, 0.95);
+    hg.moveTo(0, 10);
+    hg.lineTo(8, 0);
+    hg.lineTo(0, -10);
+    hg.lineTo(-8, 0);
+    hg.close();
+    hg.fill();
+    // 左右翼线
+    hg.lineWidth = 3;
+    hg.moveTo(-24, 6); hg.lineTo(-58, 14); hg.lineTo(-94, 4);
+    hg.moveTo(-24, -2); hg.lineTo(-52, 2); hg.lineTo(-80, -6);
+    hg.moveTo(24, 6); hg.lineTo(58, 14); hg.lineTo(94, 4);
+    hg.moveTo(24, -2); hg.lineTo(52, 2); hg.lineTo(80, -6);
+    hg.stroke();
 
     const labels: string[] = [
       (coop ? '队伍击杀 ' : '击杀 ') + sum.kills + ' 只',
@@ -476,11 +562,12 @@ export class Panels {
       tween(op).repeatForever(tween(op).to(0.5, { opacity: 110 }).to(0.5, { opacity: 255 })).start();
     }
     this.playEnter([
+      this.overHeadG.node,
       this.overTitle.node,
       this.overSub.node,
       this.overScore.node,
       this.overCard,
-      this.overBest.node,
+      this.overBestPill,
       this.overRetryBtn.node,
       this.overHomeBtn.node,
       this.overReviveBtn.node,
